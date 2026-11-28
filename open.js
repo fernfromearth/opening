@@ -11,12 +11,9 @@
   const TIMELINE = {
     errorStart: 4,
     errorEnd: 5.5,
-    shakeStart: 5.5,
-    slowStart: 8,
-    spinStop: 9.4,      // 9.4–10 = หยุดนิ่งก่อนระเบิด
-    explode: 10,
-    explodeEnd: 13,
-    reveal: 11.5,
+    shakeStart: 5.5,    // สั่นแรงขึ้นต่อเนื่องจนถึงจังหวะระเบิด
+    explode: 10,        // ระเบิดขณะยังสั่นอยู่
+    logoStart: 12.25,   // โลโก้เริ่มก่อตัวหลังระเบิดแล้ว 2.25 วินาที
     end: 15
   };
 
@@ -28,13 +25,13 @@
     purple: [169, 139, 255],
     red: [255, 0, 51],
     white: [234, 245, 255],
-    calmOcean: [48, 112, 150]
+    calmOcean: [62, 138, 170]
   };
 
-  const NEON = [COLOR.pink, COLOR.green, COLOR.cyan, COLOR.purple];
+  const NEON = [COLOR.pink, COLOR.cyan, COLOR.purple, COLOR.green];
 
-  const LAND_GLYPHS = '@#%&8BWM$0';
-  const OCEAN_GLYPHS = ':-~+=*';
+  const LAND_GLYPHS = '@#%&80';
+  const OCEAN_GLYPHS = ':-+=';
   const GLYPHS = LAND_GLYPHS + OCEAN_GLYPHS;
 
   const MONO = 'ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace';
@@ -42,6 +39,12 @@
 
   const TILT = 0.36;
   const ROLL = -0.18;
+  const COS_T = Math.cos(TILT), SIN_T = Math.sin(TILT);
+  const COS_R = Math.cos(ROLL), SIN_R = Math.sin(ROLL);
+
+  const DISCO_LEVELS = 20;
+  const HUE_STEPS = 13;
+  const MAX_DELTA = 1 / 15;   // เฟรมสะดุดจะไม่ทำให้ภาพกระโดด
 
   /* ---------- คณิตศาสตร์ ---------- */
 
@@ -52,6 +55,11 @@
     return t * t * (3 - 2 * t);
   };
   const easeOut = (t) => 1 - Math.pow(1 - clamp(t), 3);
+  // ease ที่ความเร็วและความเร่งเป็นศูนย์ทั้งหัวและท้าย
+  const smoother = (v) => {
+    const t = clamp(v);
+    return t * t * t * (t * (t * 6 - 15) + 10);
+  };
   const mix = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
   const rgba = (c, a = 1) => `rgba(${c[0] | 0}, ${c[1] | 0}, ${c[2] | 0}, ${a})`;
 
@@ -135,26 +143,23 @@
 
   const isLand = (lon, lat) => lat < -70 || LAND.some((p) => insidePolygon(lon, lat, p));
 
-  /* ---------- ตารางมุมหมุน (อินทิเกรตความเร็ว) ---------- */
+  /* ---------- การหมุนและการสั่น ---------- */
+
+  // ความเร็วเพิ่มอย่างต่อเนื่อง ไม่มีช่วงชะลอหรือหยุด
+  const spinSpeed = (t) =>
+    0.32 + 0.78 * smooth(0, 4.5, t) + 1.1 * smooth(TIMELINE.shakeStart, TIMELINE.explode, t);
 
   const STEP = 1 / 240;
-
-  function spinSpeed(t) {
-    if (t < 4) return lerp(0.3, 1.7, smooth(0, 4, t));
-    if (t < TIMELINE.slowStart) return lerp(1.7, 2.4, smooth(4, TIMELINE.slowStart, t));
-    return 2.4 * (1 - smooth(TIMELINE.slowStart, TIMELINE.spinStop, t));
-  }
-
   const ANGLES = (() => {
     const table = [0];
-    for (let i = 1; i <= Math.ceil(TIMELINE.spinStop / STEP); i++) {
+    for (let i = 1; i <= Math.ceil((TIMELINE.explode + 1) / STEP); i++) {
       table.push(table[i - 1] + spinSpeed((i - 0.5) * STEP) * STEP);
     }
     return table;
   })();
 
-  // ให้โลกหยุดโดยหันด้านแอฟริกา-เอเชียเข้าหาผู้ชม
-  const ANGLE_OFFSET = (-55 * Math.PI) / 180 - ANGLES[ANGLES.length - 1];
+  // ให้ด้านแอฟริกา-เอเชียหันเข้าหาผู้ชมตอนระเบิด
+  const ANGLE_OFFSET = (-55 * Math.PI) / 180 - ANGLES[Math.round(TIMELINE.explode / STEP)];
 
   function spinAngle(t) {
     const f = clamp(t / STEP, 0, ANGLES.length - 1);
@@ -163,25 +168,42 @@
     return ANGLE_OFFSET + lerp(ANGLES[i], next, f - i);
   }
 
+  // แรงสั่น: ไต่ขึ้นจนสูงสุดตอนระเบิด แล้วส่งต่อเป็นแรงกระเพื่อมที่จางลง
+  function shakeAmp(t) {
+    const build = clamp((t - TIMELINE.shakeStart) / (TIMELINE.explode - TIMELINE.shakeStart));
+    const decay = t > TIMELINE.explode ? Math.exp(-5 * (t - TIMELINE.explode)) : 1;
+    return view.R * 0.058 * Math.pow(build, 1.8) * decay;
+  }
+  const shakeX = (t) => shakeAmp(t) * (Math.sin(t * 38) * 0.65 + Math.sin(t * 23 + 1.7) * 0.35);
+  const shakeY = (t) => shakeAmp(t) * (Math.sin(t * 31 + 0.6) * 0.6 + Math.sin(t * 43 + 2.9) * 0.3);
+
+  // ขนาดโลก: ปรากฏขึ้น แล้วบีบตัวเล็กน้อยก่อนระเบิด
+  const globeScale = (t) =>
+    lerp(0.9, 1, easeOut(t / 3)) - 0.045 * Math.pow(clamp((t - 8.8) / (TIMELINE.explode - 8.8)), 2);
+
+  const discoAt = (t) => smooth(TIMELINE.shakeStart, 7.2, t);
+
   /* ---------- สถานะ ---------- */
 
-  const view = { w: 0, h: 0, dpr: 1, cx: 0, cy: 0, R: 0, diag: 0, compact: false };
+  const view = { w: 0, h: 0, dpr: 1, cx: 0, cy: 0, R: 0, compact: false };
   let points = [];
-  let debris = [];
+  let shards = [];
   let sparks = [];
   let rays = [];
+  let landStrips = [];
+  let oceanStrips = [];
+  let glow = null;
   let errorSprite = null;
   let logo = null;
-  let glyphCache = new Map();
   let glyphCell = 0;
   let glyphDraw = 0;
 
   let rafId = null;
-  let startTime = null;
-  let hiddenAt = null;
+  let clock = 0;
+  let lastNow = null;
   let phase = 'idle';   // idle | playing | done
 
-  /* ---------- สร้างทรัพยากร ---------- */
+  /* ---------- สร้างทรัพยากร (ครั้งเดียวต่อขนาดจอ) ---------- */
 
   function makeCanvas(w, h) {
     const c = document.createElement('canvas');
@@ -190,8 +212,70 @@
     return c;
   }
 
+  function makeGlow(color, stops) {
+    const c = makeCanvas(256, 256);
+    const g = c.getContext('2d');
+    const gradient = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+    stops.forEach(([at, alpha]) => gradient.addColorStop(at, rgba(color, alpha)));
+    g.fillStyle = gradient;
+    g.fillRect(0, 0, 256, 256);
+    return c;
+  }
+
+  function buildGlows() {
+    const soft = [[0, 1], [0.45, 0.4], [1, 0]];
+    const halo = [[0, 0], [0.54, 0], [0.68, 1], [0.78, 0.34], [1, 0]];
+    const body = [[0, 0.25], [0.7, 0.5], [0.95, 1], [1, 0]];
+    glow = {
+      pink: makeGlow(COLOR.pink, soft),
+      cyan: makeGlow(COLOR.cyan, soft),
+      purple: makeGlow(COLOR.purple, soft),
+      white: makeGlow(COLOR.white, soft),
+      dark: makeGlow([5, 6, 9], soft),
+      haloCalm: makeGlow(COLOR.cyan, halo),
+      haloNeon: makeGlow(COLOR.pink, halo),
+      bodyCalm: makeGlow(COLOR.calmOcean, body),
+      bodyNeon: makeGlow(COLOR.pink, body),
+      dot: makeGlow(COLOR.white, [[0, 1], [0.55, 0.9], [1, 0]])
+    };
+  }
+
+  // แถบตัวอักษรสีเดียว วาดไว้ล่วงหน้าทั้งหมด จึงไม่สร้างอะไรเพิ่มระหว่างเล่น
+  function makeStrip(color) {
+    const strip = makeCanvas(glyphCell * GLYPHS.length, glyphCell);
+    const g = strip.getContext('2d');
+    g.font = `700 ${glyphCell / 1.35}px ${MONO}`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillStyle = rgba(color);
+    for (let i = 0; i < GLYPHS.length; i++) {
+      g.fillText(GLYPHS[i], glyphCell * (i + 0.5), glyphCell / 2);
+    }
+    return strip;
+  }
+
+  function landNeon(h) {
+    return h < 0.5
+      ? mix(COLOR.green, COLOR.cyan, smooth(0.12, 0.5, h))
+      : mix(COLOR.cyan, COLOR.purple, smooth(0.5, 0.88, h));
+  }
+
+  function buildStrips() {
+    landStrips = [];
+    oceanStrips = [];
+    for (let l = 0; l < DISCO_LEVELS; l++) {
+      const disco = l / (DISCO_LEVELS - 1);
+      oceanStrips.push(makeStrip(mix(COLOR.calmOcean, COLOR.pink, disco)));
+      const row = [];
+      for (let h = 0; h < HUE_STEPS; h++) {
+        row.push(makeStrip(mix(COLOR.white, landNeon(h / (HUE_STEPS - 1)), disco)));
+      }
+      landStrips.push(row);
+    }
+  }
+
   function buildGlobe() {
-    const spacing = Math.max(view.R / 31, 5.6);
+    const spacing = Math.max(view.R / 22, 7);
     const rows = Math.round((Math.PI * view.R) / spacing);
     const random = seeded(7);
     points = [];
@@ -211,124 +295,25 @@
         const glyph = land
           ? Math.floor(random() * LAND_GLYPHS.length)
           : LAND_GLYPHS.length + Math.floor(random() * OCEAN_GLYPHS.length);
-        const hue = clamp((noise3(x * 2.6 + 4, y * 2.6 + 9, z * 2.6 + 2) - 0.5) * 1.9 + 0.5);
-        const drift = noise3(x * 4 + 11, y * 4 + 3, z * 4 + 7) * Math.PI * 2;
+        const hue = clamp((noise3(x * 2.2 + 4, y * 2.2 + 9, z * 2.2 + 2) - 0.5) * 1.9 + 0.5);
+        const drift = noise3(x * 3 + 11, y * 3 + 3, z * 3 + 7) * Math.PI * 2;
 
         points.push({ x, y, z, land, glyph, hue, drift });
       }
     }
 
-    const fontPx = spacing * (view.R < 160 ? 1.2 : 1.12);
-    glyphCell = Math.ceil(fontPx * view.dpr * 1.35);
+    glyphCell = Math.ceil(spacing * 1.08 * view.dpr * 1.35);
     glyphDraw = glyphCell / view.dpr;
-    glyphCache = new Map();
   }
 
-  // แถบตัวอักษรสีเดียวที่วาดไว้ล่วงหน้า (เร็วกว่า fillText ทีละตัวมาก)
-  function glyphStrip(color) {
-    const q = color.map((v) => Math.min(255, Math.round(v / 16) * 16));
-    const key = (q[0] << 18) | (q[1] << 9) | q[2];
-    let strip = glyphCache.get(key);
-    if (strip) return strip;
-
-    strip = makeCanvas(glyphCell * GLYPHS.length, glyphCell);
-    const g = strip.getContext('2d');
-    g.font = `700 ${glyphCell / 1.35}px ${MONO}`;
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    g.fillStyle = rgba(q);
-    for (let i = 0; i < GLYPHS.length; i++) {
-      g.fillText(GLYPHS[i], glyphCell * (i + 0.5), glyphCell / 2);
-    }
-    glyphCache.set(key, strip);
-    return strip;
-  }
-
-  function rotate(p, cosA, sinA) {
-    const x1 = p.x * cosA + p.z * sinA;
-    const z1 = -p.x * sinA + p.z * cosA;
-    const y2 = p.y * Math.cos(TILT) - z1 * Math.sin(TILT);
-    const z2 = p.y * Math.sin(TILT) + z1 * Math.cos(TILT);
-    return {
-      x: x1 * Math.cos(ROLL) - y2 * Math.sin(ROLL),
-      y: x1 * Math.sin(ROLL) + y2 * Math.cos(ROLL),
-      z: z2
-    };
-  }
-
-  function pointColor(p, t, disco) {
-    const calm = p.land ? COLOR.white : COLOR.calmOcean;
-    if (disco <= 0) return calm;
-
-    let neon = COLOR.pink;
-    if (p.land) {
-      // สีไหลช้า ๆ ระหว่างเขียว → ฟ้า → ม่วง แล้วนิ่งเมื่อโลกหยุด
-      const flowTime = Math.min(t, TIMELINE.spinStop);
-      const settle = 1 - smooth(TIMELINE.slowStart, TIMELINE.spinStop, t);
-      const h = clamp(p.hue + Math.sin(flowTime * 2.2 + p.drift) * 0.16 * (0.4 + 0.6 * settle));
-      neon = h < 0.5
-        ? mix(COLOR.green, COLOR.cyan, smooth(0.12, 0.5, h))
-        : mix(COLOR.cyan, COLOR.purple, smooth(0.5, 0.88, h));
-    }
-    return mix(calm, neon, disco);
-  }
-
-  function buildExplosion() {
-    const random = seeded(2024);
-    const angle = spinAngle(TIMELINE.explode);
-    const cosA = Math.cos(angle), sinA = Math.sin(angle);
-    const maxDebris = view.compact ? 650 : 1300;
-    const stride = Math.max(1, Math.ceil(points.length / maxDebris));
-
-    debris = [];
-    for (let i = 0; i < points.length; i += stride) {
-      const p = points[i];
-      const r = rotate(p, cosA, sinA);
-      const spread = Math.atan2(r.y, r.x) + (random() - 0.5) * 0.35;
-      debris.push({
-        x: r.x * view.R,
-        y: -r.y * view.R,
-        dx: Math.cos(spread),
-        dy: -Math.sin(spread),
-        speed: 0.06 + random() * 0.62,
-        size: 0.8 + random() * 0.7,
-        life: 2 + random() * 1,
-        glyph: p.glyph,
-        color: pointColor(p, TIMELINE.explode, 1),
-        front: r.z
-      });
-    }
-
-    sparks = [];
-    const sparkCount = view.compact ? 240 : 460;
-    for (let i = 0; i < sparkCount; i++) {
-      const a = random() * Math.PI * 2;
-      sparks.push({
-        dx: Math.cos(a),
-        dy: Math.sin(a),
-        origin: random() * 0.7,
-        speed: 0.04 + random() * 0.76,
-        life: 1.8 + random() * 1.2,
-        width: 0.6 + random() * 1.8,
-        color: i % NEON.length
-      });
-    }
-
-    rays = [];
-    const rayCount = view.compact ? 40 : 68;
-    for (let i = 0; i < rayCount; i++) {
-      rays.push({
-        angle: ((i + random() * 0.8) / rayCount) * Math.PI * 2,
-        length: 0.3 + random() * 0.55,
-        width: 0.004 + random() * 0.012,
-        delay: random() * 0.18,
-        color: i % NEON.length
-      });
-    }
+  function stripFor(p, t, level) {
+    if (!p.land) return oceanStrips[level];
+    const h = clamp(p.hue + Math.sin(t * 0.9 + p.drift) * 0.12);
+    return landStrips[level][Math.round(h * (HUE_STEPS - 1))];
   }
 
   function buildErrorSprite() {
-    const size = clamp(view.R * 0.5, 40, 150);
+    const size = clamp(view.R * 0.46, 38, 140);
     const w = size * 4.8, h = size * 1.7;
     const sprite = makeCanvas(w * view.dpr, h * view.dpr);
     const g = sprite.getContext('2d');
@@ -336,134 +321,223 @@
     g.font = `900 ${size}px ${MONO}`;
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.shadowColor = rgba(COLOR.red, 0.9);
-    g.shadowBlur = size * 0.28 * view.dpr;
+    g.shadowColor = rgba(COLOR.red, 0.8);
+    g.shadowBlur = size * 0.2 * view.dpr;
     g.fillStyle = rgba(COLOR.red);
     g.fillText('ERROR', w / 2, h / 2, w * 0.86);
     errorSprite = { canvas: sprite, w, h, size };
   }
 
-  // โลโก้: วาดแต่ละตัวอักษรเป็นชั้นซ้อนกันไว้ล่วงหน้า
+  // โลโก้แยกเป็นสองชั้น: ชั้นหน้า และชั้นมิติ+แสง ซึ่งจะเลื่อนออกมาจากด้านหลัง
   function buildLogo() {
     const word = 'DIVIZTY';
     const probe = makeCanvas(1, 1).getContext('2d');
-    const base = 100;
-    probe.font = `900 ${base}px ${DISPLAY}`;
+    probe.font = `900 100px ${DISPLAY}`;
     const gap = 0.09;
-    const widths = [...word].map((ch) => probe.measureText(ch).width / base);
+    const widths = [...word].map((ch) => probe.measureText(ch).width / 100);
     const total = widths.reduce((s, v) => s + v, 0) + gap * (word.length - 1);
     const size = Math.min((view.w * 0.84) / total, view.h * 0.24, 170);
-    const pad = size * 0.55;
+    const w = total * size + size * 1.2;
+    const h = size * 2.2;
 
-    let cursor = (-total * size) / 2;
-    const letters = [...word].map((ch, i) => {
-      const advance = widths[i] * size;
-      const w = advance + pad * 2;
-      const h = size + pad * 2;
-      const sprite = makeCanvas(w * view.dpr, h * view.dpr);
-      const g = sprite.getContext('2d');
+    const layer = () => {
+      const c = makeCanvas(w * view.dpr, h * view.dpr);
+      const g = c.getContext('2d');
       g.scale(view.dpr, view.dpr);
       g.font = `900 ${size}px ${DISPLAY}`;
       g.textAlign = 'center';
       g.textBaseline = 'middle';
       g.lineJoin = 'round';
-      const x = w / 2, y = h / 2;
-
-      // ชั้นแสงเรืองรอง ชมพู ฟ้า ม่วง
-      [[COLOR.purple, 0.42], [COLOR.pink, 0.26], [COLOR.cyan, 0.12]].forEach(([color, blur]) => {
-        g.shadowColor = rgba(color, 0.9);
-        g.shadowBlur = size * blur * view.dpr;
-        g.fillStyle = rgba(color, 0.55);
-        g.fillText(ch, x, y);
+      return { c, g };
+    };
+    const eachLetter = (draw) => {
+      let cursor = (w - total * size) / 2;
+      [...word].forEach((ch, i) => {
+        draw(ch, cursor + (widths[i] * size) / 2, h / 2);
+        cursor += (widths[i] + gap) * size;
       });
-      g.shadowColor = 'transparent';
-      g.shadowBlur = 0;
+    };
 
-      // ชั้นมิติด้านหลัง
-      const depth = [COLOR.purple, COLOR.purple, COLOR.pink, COLOR.pink, COLOR.cyan];
-      depth.forEach((color, n) => {
-        const off = (depth.length - n) * size * 0.017;
-        g.lineWidth = Math.max(1, size * 0.012);
-        g.fillStyle = '#050609';
-        g.fillText(ch, x + off, y + off);
-        g.strokeStyle = rgba(color, 0.45 + n * 0.12);
-        g.strokeText(ch, x + off, y + off);
-      });
+    const face = layer();
+    const gradient = face.g.createLinearGradient(0, h / 2 - size / 2, 0, h / 2 + size / 2);
+    gradient.addColorStop(0, '#FFFFFF');
+    gradient.addColorStop(0.55, '#EAF5FF');
+    gradient.addColorStop(1, '#C9D8FF');
+    face.g.fillStyle = gradient;
+    eachLetter((ch, x, y) => face.g.fillText(ch, x, y));
 
-      // ชั้นหน้า
-      const face = g.createLinearGradient(0, y - size / 2, 0, y + size / 2);
-      face.addColorStop(0, '#FFFFFF');
-      face.addColorStop(0.55, '#EAF5FF');
-      face.addColorStop(1, '#C9D8FF');
-      g.fillStyle = face;
-      g.fillText(ch, x, y);
-
-      const letter = { canvas: sprite, x: cursor + advance / 2, w, h };
-      cursor += advance + gap * size;
-      return letter;
+    const halo = layer();
+    [[COLOR.purple, 0.36], [COLOR.pink, 0.2], [COLOR.cyan, 0.1]].forEach(([color, blur]) => {
+      halo.g.shadowColor = rgba(color, 0.75);
+      halo.g.shadowBlur = size * blur * view.dpr;
+      halo.g.fillStyle = rgba(color, 0.4);
+      eachLetter((ch, x, y) => halo.g.fillText(ch, x, y));
     });
 
-    logo = { letters, size, width: total * size };
+    const depth = [COLOR.purple, COLOR.purple, COLOR.pink, COLOR.pink, COLOR.cyan];
+    const sides = depth.map((color, n) => {
+      const side = layer();
+      side.g.lineWidth = Math.max(1, size * 0.012);
+      side.g.fillStyle = COLOR.bg;
+      side.g.strokeStyle = rgba(color, 0.45 + n * 0.12);
+      eachLetter((ch, x, y) => {
+        side.g.fillText(ch, x, y);
+        side.g.strokeText(ch, x, y);
+      });
+      return { canvas: side.c, offset: (depth.length - n) * size * 0.017 };
+    });
+
+    logo = { face: face.c, halo: halo.c, sides, w, h, size, width: total * size };
+  }
+
+  // สุ่มตำแหน่งภายในตัวอักษร เพื่อใช้เป็นจุดหมายของเศษจากโลก
+  function logoTargets(count, random) {
+    const c = makeCanvas(logo.w, logo.h);
+    const g = c.getContext('2d');
+    g.drawImage(logo.face, 0, 0, c.width, c.height);
+    const data = g.getImageData(0, 0, c.width, c.height).data;
+    const inside = [];
+    for (let y = 0; y < c.height; y += 2) {
+      for (let x = 0; x < c.width; x += 2) {
+        if (data[(y * c.width + x) * 4 + 3] > 128) {
+          inside.push({ x: x - logo.w / 2, y: y - logo.h / 2 });
+        }
+      }
+    }
+    if (!inside.length) inside.push({ x: 0, y: 0 });
+    // กระจายให้ทั่วตัวอักษรอย่างสม่ำเสมอ
+    const stride = inside.length / count;
+    const targets = [];
+    for (let i = 0; i < count; i++) {
+      targets.push(inside[Math.floor((i + random() * 0.9) * stride) % inside.length]);
+    }
+    return targets;
+  }
+
+  function buildExplosion() {
+    const random = seeded(2024);
+    const t = TIMELINE.explode;
+    const angle = spinAngle(t);
+    const cosA = Math.cos(angle), sinA = Math.sin(angle);
+    const R = view.R * globeScale(t);
+    const level = DISCO_LEVELS - 1;
+
+    // เศษมาจากตำแหน่งจริงของตัวอักษรด้านหน้าโลก ณ จังหวะระเบิด
+    const front = [];
+    points.forEach((p) => {
+      const z1 = -p.x * sinA + p.z * cosA;
+      const z = p.y * SIN_T + z1 * COS_T;
+      if (z <= 0.05) return;
+      const x1 = p.x * cosA + p.z * sinA;
+      const y2 = p.y * COS_T - z1 * SIN_T;
+      front.push({ p, x: (x1 * COS_R - y2 * SIN_R) * R, y: -(x1 * SIN_R + y2 * COS_R) * R });
+    });
+
+    const count = Math.min(front.length, view.compact ? 520 : 950);
+    const reachX = Math.max(view.w * 0.46, view.R * 1.5);
+    const reachY = Math.max(view.h * 0.46, view.R * 1.5);
+
+    shards = [];
+    for (let i = 0; i < count; i++) {
+      const f = front[Math.floor((i * front.length) / count)];
+      const a = Math.atan2(f.y, f.x) + (random() - 0.5) * 0.3;
+      const force = 0.28 + random() * 0.72;
+      shards.push({
+        x: f.x,
+        y: f.y,
+        vx: Math.cos(a) * reachX * force,
+        vy: Math.sin(a) * reachY * force,
+        glyph: f.p.glyph,
+        strip: stripFor(f.p, t, level),
+        delay: random() * 0.5,
+        tx: 0,
+        ty: 0
+      });
+    }
+
+    // จับคู่ซ้ายไปซ้าย ขวาไปขวา เส้นทางจึงไม่ตัดกันมั่ว
+    const targets = logoTargets(count, random).sort((a, b) => a.x - b.x);
+    shards
+      .slice()
+      .sort((a, b) => (a.x + a.vx) - (b.x + b.vx))
+      .forEach((s, i) => {
+        s.tx = targets[i].x;
+        s.ty = targets[i].y;
+      });
+
+    sparks = [];
+    const sparkCount = view.compact ? 70 : 120;
+    for (let i = 0; i < sparkCount; i++) {
+      const a = random() * Math.PI * 2;
+      sparks.push({
+        dx: Math.cos(a),
+        dy: Math.sin(a),
+        speed: 0.15 + random() * 0.6,
+        life: 0.9 + random() * 0.8,
+        width: 0.7 + random() * 1.3,
+        color: rgba(NEON[i % NEON.length])
+      });
+    }
+
+    rays = [];
+    const rayCount = view.compact ? 16 : 24;
+    for (let i = 0; i < rayCount; i++) {
+      rays.push({
+        angle: ((i + random() * 0.7) / rayCount) * Math.PI * 2,
+        length: 0.25 + random() * 0.35,
+        width: 0.004 + random() * 0.01,
+        color: rgba(NEON[i % NEON.length])
+      });
+    }
   }
 
   /* ---------- วาดแต่ละองค์ประกอบ ---------- */
 
-  function drawGlow(x, y, radius, color, alpha) {
-    if (alpha <= 0.003 || radius <= 0) return;
-    const g = ctx.createRadialGradient(x, y, 0, x, y, radius);
-    g.addColorStop(0, rgba(color, alpha));
-    g.addColorStop(0.45, rgba(color, alpha * 0.4));
-    g.addColorStop(1, rgba(color, 0));
-    ctx.fillStyle = g;
-    ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+  function drawSprite(sprite, x, y, rx, ry, alpha) {
+    if (alpha <= 0.003 || rx <= 0 || ry <= 0) return;
+    ctx.globalAlpha = Math.min(1, alpha);
+    ctx.drawImage(sprite, x - rx, y - ry, rx * 2, ry * 2);
+    ctx.globalAlpha = 1;
   }
 
   function drawGlobe(t, alpha, scale) {
     if (alpha <= 0.003) return;
 
-    const disco = smooth(TIMELINE.shakeStart, 6.9, t);
-    const amp = view.R * 0.042
-      * smooth(TIMELINE.shakeStart, 7.9, t)
-      * (1 - smooth(TIMELINE.slowStart, TIMELINE.spinStop, t));
-    // ผลรวมคลื่นไซน์: สั่นแรงแต่ต่อเนื่อง ไม่กระโดด
-    const cx = view.cx + amp * (Math.sin(t * 38) * 0.65 + Math.sin(t * 23 + 1.7) * 0.35);
-    const cy = view.cy + amp * (Math.sin(t * 31 + 0.6) * 0.55 + Math.sin(t * 47 + 2.9) * 0.3);
+    const disco = discoAt(t);
+    const level = Math.round(disco * (DISCO_LEVELS - 1));
+    const cx = view.cx + shakeX(t);
+    const cy = view.cy + shakeY(t);
     const R = view.R * scale;
+    const tension = smooth(8, TIMELINE.explode, t);
 
-    // แสงรอบโลก
-    const halo = mix(COLOR.cyan, COLOR.pink, disco);
-    const g = ctx.createRadialGradient(cx, cy, R * 0.82, cx, cy, R * 1.42);
-    g.addColorStop(0, rgba(halo, 0));
-    g.addColorStop(0.3, rgba(halo, 0.17 * alpha));
-    g.addColorStop(0.55, rgba(mix(halo, COLOR.purple, 0.6), 0.07 * alpha));
-    g.addColorStop(1, rgba(halo, 0));
-    ctx.fillStyle = g;
-    ctx.fillRect(cx - R * 1.5, cy - R * 1.5, R * 3, R * 3);
-    drawGlow(cx, cy, R, halo, (0.07 + 0.09 * disco) * alpha);
+    // รัศมีบาง ๆ และพื้นทรงกลม ช่วยให้เห็นรูปทรงชัดจากระยะไกล
+    const halo = alpha * (0.2 + 0.14 * tension);
+    drawSprite(glow.haloCalm, cx, cy, R * 1.45, R * 1.45, halo * (1 - disco));
+    drawSprite(glow.haloNeon, cx, cy, R * 1.45, R * 1.45, halo * disco);
+    drawSprite(glow.bodyCalm, cx, cy, R * 1.02, R * 1.02, 0.17 * alpha * (1 - disco));
+    drawSprite(glow.bodyNeon, cx, cy, R * 1.02, R * 1.02, 0.19 * alpha * disco);
 
     const angle = spinAngle(t);
     const cosA = Math.cos(angle), sinA = Math.sin(angle);
-    const cosT = Math.cos(TILT), sinT = Math.sin(TILT);
-    const cosR = Math.cos(ROLL), sinR = Math.sin(ROLL);
-    const size = glyphDraw * scale;
-    const half = size / 2;
+    const base = glyphDraw * scale;
+    const oceanAlpha = lerp(0.55, 0.78, disco);
 
-    // เขียนการหมุนไว้ในลูปเพื่อไม่ต้องสร้าง object ใหม่ทุกเฟรม
     for (let i = 0; i < points.length; i++) {
       const p = points[i];
       const z1 = -p.x * sinA + p.z * cosA;
-      const z = p.y * sinT + z1 * cosT;
-      if (z <= 0.02) continue;
+      const z = p.y * SIN_T + z1 * COS_T;
+      if (z <= 0) continue;
       const x1 = p.x * cosA + p.z * sinA;
-      const y2 = p.y * cosT - z1 * sinT;
-      const sx = cx + (x1 * cosR - y2 * sinR) * R;
-      const sy = cy - (x1 * sinR + y2 * cosR) * R;
+      const y2 = p.y * COS_T - z1 * SIN_T;
+      const sx = cx + (x1 * COS_R - y2 * SIN_R) * R;
+      const sy = cy - (x1 * SIN_R + y2 * COS_R) * R;
 
-      const depth = 0.25 + 0.75 * Math.sqrt(z);
-      ctx.globalAlpha = alpha * depth * (p.land ? 1 : lerp(0.7, 1, disco));
-      ctx.drawImage(glyphStrip(pointColor(p, t, disco)),
+      // ค่อย ๆ จางและเล็กลงที่ขอบ ตัวอักษรจึงไม่โผล่หรือหายแบบกระพริบ
+      const size = base * (0.68 + 0.32 * z);
+      ctx.globalAlpha = alpha * smooth(0, 0.28, z) * (0.45 + 0.55 * z) * (p.land ? 1 : oceanAlpha);
+      ctx.drawImage(stripFor(p, t, level),
         p.glyph * glyphCell, 0, glyphCell, glyphCell,
-        sx - half, sy - half, size, size);
+        sx - size / 2, sy - size / 2, size, size);
     }
     ctx.globalAlpha = 1;
   }
@@ -472,155 +546,166 @@
     const { errorStart, errorEnd } = TIMELINE;
     if (t < errorStart || t > errorEnd) return;
 
-    const alpha = smooth(errorStart, errorStart + 0.3, t) * (1 - smooth(errorEnd - 0.4, errorEnd, t));
+    const alpha = smooth(errorStart, errorStart + 0.35, t) * (1 - smooth(errorEnd - 0.45, errorEnd, t));
     const { canvas: sprite, w, h, size } = errorSprite;
     const left = view.cx - w / 2;
     const top = view.cy - h / 2;
 
-    // เงามืดด้านหลังให้อ่านง่ายบนตัวอักษรของโลก
-    ctx.save();
-    ctx.translate(view.cx, view.cy);
-    ctx.scale(1, 0.42);
-    drawGlow(0, 0, w * 0.6, [5, 6, 9], 0.95 * alpha);
-    ctx.restore();
+    drawSprite(glow.dark, view.cx, view.cy, w * 0.6, w * 0.25, 0.95 * alpha);
 
-    const tick = Math.floor(t * 14);
-    const slices = 14;
+    // Glitch เบา ๆ เป็นช่วงสั้น ๆ
+    const tick = Math.floor(t * 10);
+    const slices = 10;
     const slice = sprite.height / slices;
+    ctx.globalAlpha = alpha;
     for (let i = 0; i < slices; i++) {
-      const n = hash3(tick, i, 3);
-      const shift = n > 0.74 ? (hash3(i, tick, 9) - 0.5) * size * 0.3 : 0;
-      ctx.globalAlpha = alpha;
+      const shift = hash3(tick, i, 3) > 0.87 ? (hash3(i, tick, 9) - 0.5) * size * 0.2 : 0;
       ctx.drawImage(sprite, 0, i * slice, sprite.width, slice,
         left + shift, top + (i * h) / slices, w, h / slices + 0.5);
-      if (shift !== 0) {
-        ctx.globalAlpha = alpha * 0.35;
-        ctx.drawImage(sprite, 0, i * slice, sprite.width, slice,
-          left - shift * 1.4, top + (i * h) / slices, w, h / slices);
-      }
     }
-
-    // เส้นสแกน
-    ctx.globalAlpha = alpha * 0.55;
-    ctx.fillStyle = rgba(COLOR.red);
-    const lineY = view.cy + (hash3(tick, 1, 1) - 0.5) * size;
-    ctx.fillRect(view.cx - w * 0.38, lineY, w * 0.76, 1.5);
     ctx.globalAlpha = 1;
   }
 
-  function drawExplosion(t) {
+  // แสงวาบ ลำแสง คลื่นกระแทก และประกายไฟ ใช้สีชุดเดียวกับโลก
+  function drawBlast(t) {
     const tau = t - TIMELINE.explode;
-    if (tau < 0 || t >= TIMELINE.explodeEnd) return;
+    if (tau < 0 || tau > 1.8) return;
 
-    const fade = 1 - smooth(TIMELINE.explodeEnd - 0.7, TIMELINE.explodeEnd, t);
-    const reach = view.diag;
     const { cx, cy, R } = view;
-    const travel = (time) => 1 - Math.exp(-1.15 * Math.max(0, time));
-
-    // โลกขยายตัวและสลาย (เชื่อมต่อจากเฟรมก่อนระเบิดอย่างต่อเนื่อง)
-    if (tau < 0.35) drawGlobe(t, 1 - smooth(0, 0.35, tau), 1 + easeOut(tau / 0.35) * 0.22);
+    const reach = Math.hypot(view.w, view.h);
 
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
 
-    // แกนกลางสว่าง
-    const flash = smooth(0, 0.14, tau) * Math.exp(-2.3 * tau) * fade;
-    drawGlow(cx, cy, R * (0.8 + tau * 2.2), COLOR.pink, 0.9 * flash);
-    drawGlow(cx, cy, R * (0.35 + tau * 0.7), COLOR.white, 0.95 * flash);
+    const flash = smooth(0, 0.1, tau) * Math.exp(-3.2 * tau);
+    drawSprite(glow.pink, cx, cy, R * (0.9 + tau * 2), R * (0.9 + tau * 2), 0.75 * flash);
+    drawSprite(glow.white, cx, cy, R * (0.45 + tau * 0.6), R * (0.45 + tau * 0.6), 0.9 * flash);
 
-    // ลำแสงรัศมี
-    rays.forEach((ray) => {
-      const local = tau - ray.delay;
-      if (local <= 0) return;
-      const alpha = smooth(0, 0.12, local) * (1 - smooth(0.6, 2.6, local)) * fade;
-      if (alpha <= 0.003) return;
-      const outer = easeOut(local / 1.1) * reach * ray.length;
-      const inner = outer * smooth(0.1, 1.5, local) * 0.85;
-      ctx.fillStyle = rgba(NEON[ray.color], alpha * 0.75);
+    const rayAlpha = smooth(0, 0.08, tau) * (1 - smooth(0.3, 1.3, tau)) * 0.6;
+    if (rayAlpha > 0.003) {
+      ctx.globalAlpha = rayAlpha;
+      for (let i = 0; i < rays.length; i++) {
+        const ray = rays[i];
+        const outer = easeOut(tau / 0.9) * reach * ray.length;
+        const inner = outer * smooth(0.05, 1.2, tau) * 0.9;
+        ctx.fillStyle = ray.color;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(ray.angle) * inner, cy + Math.sin(ray.angle) * inner);
+        ctx.lineTo(cx + Math.cos(ray.angle - ray.width) * outer, cy + Math.sin(ray.angle - ray.width) * outer);
+        ctx.lineTo(cx + Math.cos(ray.angle + ray.width) * outer, cy + Math.sin(ray.angle + ray.width) * outer);
+        ctx.fill();
+      }
+    }
+
+    if (tau < 1.2) {
+      ctx.globalAlpha = (1 - tau / 1.2) * smooth(0, 0.06, tau) * 0.7;
+      ctx.strokeStyle = rgba(COLOR.pink);
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(cx + Math.cos(ray.angle) * inner, cy + Math.sin(ray.angle) * inner);
-      ctx.lineTo(cx + Math.cos(ray.angle - ray.width) * outer, cy + Math.sin(ray.angle - ray.width) * outer);
-      ctx.lineTo(cx + Math.cos(ray.angle + ray.width) * outer, cy + Math.sin(ray.angle + ray.width) * outer);
-      ctx.fill();
-    });
-
-    // คลื่นกระแทก
-    [[0, COLOR.cyan], [0.16, COLOR.pink], [0.36, COLOR.purple]].forEach(([delay, color]) => {
-      const local = tau - delay;
-      if (local <= 0 || local >= 1.5) return;
-      const radius = R * 0.3 + easeOut(local / 1.5) * reach * 0.6;
-      const alpha = (1 - local / 1.5) * smooth(0, 0.08, local);
-      ctx.strokeStyle = rgba(color, alpha * 0.2);
-      ctx.lineWidth = 12;
-      ctx.beginPath();
-      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+      ctx.arc(cx, cy, R * 0.9 + easeOut(tau / 1.2) * reach * 0.45, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.strokeStyle = rgba(color, alpha * 0.8);
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-    });
+    }
 
-    // อนุภาคเส้นแสง
     ctx.lineCap = 'round';
-    sparks.forEach((s) => {
-      const alpha = smooth(0, 0.1, tau) * (1 - smooth(s.life * 0.6, s.life, tau)) * fade;
-      if (alpha <= 0.003) return;
-      const head = s.origin * R + travel(tau) * reach * s.speed;
-      const tail = s.origin * R + travel(tau - 0.13) * reach * s.speed;
-      ctx.strokeStyle = rgba(NEON[s.color], alpha);
+    const head = 1 - Math.exp(-2.4 * tau);
+    const tail = 1 - Math.exp(-2.4 * Math.max(0, tau - 0.12));
+    for (let i = 0; i < sparks.length; i++) {
+      const s = sparks[i];
+      const alpha = smooth(0, 0.08, tau) * (1 - smooth(s.life * 0.4, s.life, tau));
+      if (alpha <= 0.003) continue;
+      const from = R * 0.5 + tail * reach * s.speed;
+      const to = R * 0.5 + head * reach * s.speed;
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = s.color;
       ctx.lineWidth = s.width;
       ctx.beginPath();
-      ctx.moveTo(cx + s.dx * tail, cy + s.dy * tail);
-      ctx.lineTo(cx + s.dx * head, cy + s.dy * head);
+      ctx.moveTo(cx + s.dx * from, cy + s.dy * from);
+      ctx.lineTo(cx + s.dx * to, cy + s.dy * to);
       ctx.stroke();
-    });
-
-    // เศษตัวอักษร ASCII จากผิวโลก
-    debris.forEach((d) => {
-      const alpha = smooth(0, 0.2, tau) * (1 - smooth(d.life * 0.6, d.life, tau)) * fade;
-      if (alpha <= 0.003) return;
-      const dist = travel(tau) * reach * d.speed;
-      const size = glyphDraw * d.size;
-      ctx.globalAlpha = alpha * (d.front > 0 ? 1 : 0.55);
-      ctx.drawImage(glyphStrip(d.color),
-        d.glyph * glyphCell, 0, glyphCell, glyphCell,
-        cx + d.x + d.dx * dist - size / 2, cy + d.y + d.dy * dist - size / 2, size, size);
-    });
+    }
 
     ctx.restore();
   }
 
+  // เศษจากโลก: พุ่งออก → ชะลอ → หมุนวนกลับ → เรียงตัวเป็น DIVIZTY
+  function drawShards(t) {
+    const tau = t - TIMELINE.explode;
+    if (tau < 0) return;
+    const vanish = 1 - smooth(3.0, 4.2, tau);
+    if (vanish <= 0.003) return;
+
+    const burst = 1 - Math.exp(-2.6 * tau) + 0.035 * tau;
+    const ox = view.cx + shakeX(t);
+    const oy = view.cy + shakeY(t);
+    const appear = smooth(0, 0.18, tau);
+    const dot = Math.max(1.6, logo.size * 0.028);
+
+    for (let i = 0; i < shards.length; i++) {
+      const s = shards[i];
+      const g = smoother((tau - 0.7 - s.delay) / 1.7);
+      const bx = s.x + s.vx * burst;
+      const by = s.y + s.vy * burst;
+      const swirl = Math.sin(Math.PI * g) * 0.22;
+      const x = ox + lerp(bx, s.tx, g) - (by - s.ty) * swirl;
+      const y = oy + lerp(by, s.ty, g) + (bx - s.tx) * swirl;
+
+      const white = smooth(0.68, 1, g);
+      if (white < 0.99) {
+        const size = lerp(glyphDraw, glyphDraw * 0.6, g);
+        ctx.globalAlpha = appear * (1 - white) * vanish;
+        ctx.drawImage(s.strip,
+          s.glyph * glyphCell, 0, glyphCell, glyphCell,
+          x - size / 2, y - size / 2, size, size);
+      }
+      if (white > 0.01) {
+        ctx.globalAlpha = white * vanish * 0.9;
+        ctx.drawImage(glow.dot, x - dot, y - dot, dot * 2, dot * 2);
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // โลโก้ก่อตัวจากกลางออกด้านข้าง ตรงตำแหน่งที่เศษเรียงตัวไว้แล้ว
   function drawLogo(t) {
-    if (t < TIMELINE.reveal) return;
+    const local = t - TIMELINE.logoStart;
+    if (local <= 0) return;
 
-    const progress = clamp((t - TIMELINE.reveal) / 2.8);
-    const appear = smooth(0, 1, progress);
-    const scale = lerp(0.84, 1, easeOut(progress));
-    const { letters, size, width } = logo;
+    const { face, halo, sides, w, h, size, width } = logo;
+    const left = view.cx - w / 2;
+    const top = view.cy - h / 2;
 
-    ctx.save();
-    ctx.translate(view.cx, view.cy);
+    const light = smoother(local / 2.2);
+    drawSprite(glow.purple, view.cx, view.cy, width * 0.75, width * 0.28, 0.18 * light);
+    drawSprite(glow.pink, view.cx - width * 0.22, view.cy, width * 0.42, width * 0.16, 0.1 * light);
+    drawSprite(glow.cyan, view.cx + width * 0.22, view.cy, width * 0.42, width * 0.16, 0.08 * light);
 
-    ctx.save();
-    ctx.scale(1, 0.38);
-    drawGlow(0, 0, width * 0.75, COLOR.purple, 0.2 * appear);
-    drawGlow(-width * 0.22, 0, width * 0.42, COLOR.pink, 0.12 * appear);
-    drawGlow(width * 0.22, 0, width * 0.42, COLOR.cyan, 0.1 * appear);
-    ctx.restore();
+    // แสงเรืองและความลึกค่อย ๆ ยืดออกจากด้านหลังตัวอักษร
+    const rise = smoother((local - 0.8) / 1.5);
+    if (rise > 0) {
+      ctx.globalAlpha = rise;
+      ctx.drawImage(halo, left, top, w, h);
+      for (let i = 0; i < sides.length; i++) {
+        const side = sides[i];
+        ctx.drawImage(side.canvas, left + side.offset * rise, top + side.offset * rise, w, h);
+      }
+    }
 
-    ctx.scale(scale, scale);
-    const middle = (letters.length - 1) / 2;
-    letters.forEach((letter, i) => {
-      // เผยจากตัวกลางออกสู่ด้านข้าง
-      const delay = Math.abs(i - middle) * 0.16;
-      const local = smooth(0, 1, (t - TIMELINE.reveal - delay) / 1.7);
-      if (local <= 0) return;
-      ctx.globalAlpha = local;
-      ctx.drawImage(letter.canvas,
-        letter.x - letter.w / 2, -letter.h / 2 + (1 - local) * size * 0.18,
-        letter.w, letter.h);
-    });
-    ctx.restore();
+    // ชั้นหน้า: คลื่นแสงขอบนุ่มกวาดจากกลางออกสองข้าง
+    const front = smoother(local / 1.7) * 1.45;
+    const slices = 72;
+    const sw = face.width / slices;
+    const dw = w / slices;
+    for (let i = 0; i < slices; i++) {
+      const distance = Math.abs((i + 0.5) / slices - 0.5) * 2;
+      const alpha = clamp((front - distance) / 0.45);
+      if (alpha <= 0) continue;
+      ctx.globalAlpha = alpha * alpha * (3 - 2 * alpha);
+      const sx = Math.round(i * sw);
+      const x0 = Math.round((left + i * dw) * view.dpr) / view.dpr;
+      const x1 = Math.round((left + (i + 1) * dw) * view.dpr) / view.dpr;
+      ctx.drawImage(face, sx, 0, Math.round((i + 1) * sw) - sx, face.height, x0, top, x1 - x0, h);
+    }
+    ctx.globalAlpha = 1;
   }
 
   /* ---------- เฟรมและตัวควบคุม ---------- */
@@ -629,18 +714,23 @@
     ctx.fillStyle = COLOR.bg;
     ctx.fillRect(0, 0, view.w, view.h);
 
-    if (t < TIMELINE.explode) {
-      const appear = smooth(0.15, 2.4, t);
-      drawGlobe(t, appear, lerp(0.9, 1, easeOut(t / 3)));
+    const tau = t - TIMELINE.explode;
+    if (tau < 0) {
+      drawGlobe(t, smooth(0.15, 2.4, t), globeScale(t));
       drawError(t);
+    } else if (tau < 0.4) {
+      // โลกพองและสลายต่อเนื่องจากแรงสั่น
+      drawGlobe(t, 1 - smooth(0, 0.4, tau), globeScale(TIMELINE.explode) + easeOut(tau / 0.4) * 0.3);
     }
-    drawExplosion(t);
+    drawBlast(t);
     drawLogo(t);
+    drawShards(t);
   }
 
   function frame(now) {
-    if (startTime === null) startTime = now;
-    const t = Math.min((now - startTime) / 1000, TIMELINE.end);
+    if (lastNow !== null) clock += clamp((now - lastNow) / 1000, 0, MAX_DELTA);
+    lastNow = now;
+    const t = Math.min(clock, TIMELINE.end);
     render(t);
 
     if (t < TIMELINE.end) {
@@ -654,8 +744,8 @@
     if (phase === 'playing') return;           // ป้องกัน loop ซ้อน
     if (rafId !== null) cancelAnimationFrame(rafId);
     phase = 'playing';
-    startTime = null;
-    hiddenAt = null;
+    clock = 0;
+    lastNow = null;
     button.classList.add('is-hidden');
     button.blur();
     rafId = requestAnimationFrame(frame);
@@ -671,11 +761,12 @@
   function redraw() {
     if (phase === 'done') {
       render(TIMELINE.end);
-    } else if (phase === 'idle') {
+    } else if (phase === 'playing') {
+      render(clock);
+    } else {
       ctx.fillStyle = COLOR.bg;
       ctx.fillRect(0, 0, view.w, view.h);
     }
-    // ระหว่างเล่น เฟรมถัดไปจะวาดให้เอง
   }
 
   function resize() {
@@ -684,13 +775,15 @@
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     if (w === view.w && h === view.h && dpr === view.dpr) return;
 
+    // ขนาดตัวอักษรไม่เปลี่ยน (เช่น แถบที่อยู่บนมือถือหุบ) ไม่ต้องสร้างแถบสีใหม่
+    const previousCell = glyphCell;
+
     view.w = w;
     view.h = h;
     view.dpr = dpr;
     view.cx = w / 2;
     view.cy = h / 2;
     view.R = Math.min(w * 0.38, h * 0.3, 360);
-    view.diag = Math.hypot(w, h);
     view.compact = Math.min(w, h) < 600;
 
     canvas.width = Math.round(w * dpr);
@@ -698,9 +791,10 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     buildGlobe();
-    buildExplosion();
+    if (glyphCell !== previousCell) buildStrips();
     buildErrorSprite();
     buildLogo();
+    buildExplosion();
     redraw();
   }
 
@@ -710,20 +804,7 @@
     resizeTimer = setTimeout(resize, 120);
   });
 
-  // สลับแท็บแล้วกลับมา ให้เล่นต่อจากจุดเดิม
-  document.addEventListener('visibilitychange', () => {
-    if (phase !== 'playing') return;
-    if (document.hidden) {
-      hiddenAt = performance.now();
-      cancelAnimationFrame(rafId);
-      rafId = null;
-    } else if (rafId === null) {
-      if (startTime !== null && hiddenAt !== null) startTime += performance.now() - hiddenAt;
-      hiddenAt = null;
-      rafId = requestAnimationFrame(frame);
-    }
-  });
-
   button.addEventListener('click', play);
+  buildGlows();
   resize();
 })();
