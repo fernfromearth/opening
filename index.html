@@ -1,23 +1,18 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#050609">
   <title>DIVIZTY</title>
-
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
-
-  <link rel="stylesheet" href="./open.css">
+  <link rel="stylesheet" href="open.css">
 </head>
-
 <body>
-  <canvas id="world"></canvas>
-
-  <button id="play" type="button">PLAY</button>
-
-  <script src="./open.js"></script>
+  <main id="stage">
+    <canvas id="scene" role="img" aria-label="DIVIZTY opening animation"></canvas>
+    <button id="play" type="button">PLAY</button>
+    <noscript><p class="noscript">DIVIZTY — please enable JavaScript.</p></noscript>
+  </main>
+  <script src="open.js" defer></script>
 </body>
 </html>
