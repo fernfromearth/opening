@@ -1,2387 +1,1079 @@
+
 <!DOCTYPE html>
-
 <html lang="en">
-
 <head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#071B3A">
+<title>DIVIZTY</title>
 
-  <meta charset="UTF-8">
-
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-
-  <meta name="theme-color" content="#071B3A">
-
-  <title>DIVIZTY</title>
-
-  <style>
-
+<style>
 * {
-
   margin: 0;
-
   padding: 0;
-
   box-sizing: border-box;
-
 }
 
-html,
-
-body {
-
+html, body {
   width: 100%;
-
   height: 100%;
-
   overflow: hidden;
-
   background: #071B3A;
-
 }
 
 #stage {
-
   position: fixed;
-
   inset: 0;
-
+  background: #071B3A;
 }
 
 #scene {
-
   display: block;
-
   width: 100%;
-
   height: 100%;
-
 }
 
 #play {
-
   position: absolute;
-
   top: 50%;
-
   left: 50%;
-
   transform: translate(-50%, -50%);
-
-  min-width: 160px;
-
+  min-width: 150px;
   min-height: 48px;
-
-  padding: 14px 36px 14px calc(36px + 0.5em);
-
-  font: 500 15px/1 ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
-
-  letter-spacing: 0.5em;
-
+  padding: 14px 30px;
+  font: 500 14px ui-monospace, monospace;
+  letter-spacing: .45em;
   color: #EAF5FF;
-
   background: transparent;
-
-  border: 1px solid rgba(234, 245, 255, 0.35);
-
+  border: 1px solid rgba(234,245,255,.4);
   border-radius: 2px;
-
   cursor: pointer;
-
   -webkit-tap-highlight-color: transparent;
-
-  transition: opacity 0.5s ease, visibility 0.5s, color 0.25s ease,
-
-              border-color 0.25s ease, box-shadow 0.25s ease, text-shadow 0.25s ease;
-
+  transition: opacity .5s, visibility .5s, border-color .3s, color .3s;
 }
 
-#play:hover,
-
-#play:focus-visible {
-
+#play:hover {
   color: #55DDF5;
-
   border-color: #F17CCB;
-
-  box-shadow: 0 0 18px rgba(241, 124, 203, 0.45), inset 0 0 14px rgba(85, 221, 245, 0.18);
-
-  text-shadow: 0 0 10px rgba(85, 221, 245, 0.8);
-
-  outline: none;
-
 }
 
-#play.is-hidden {
-
+#play.hidden {
   opacity: 0;
-
   visibility: hidden;
-
   pointer-events: none;
-
 }
 
-#play.is-replay {
-
-  top: 72%;
-
-}
-
-.noscript {
-
-  position: absolute;
-
-  bottom: 24px;
-
-  width: 100%;
-
-  text-align: center;
-
-  color: #EAF5FF;
-
-  font-family: sans-serif;
-
-}
-
-@media (max-width: 600px) {
-
-  #play {
-
-    min-width: 140px;
-
-    font-size: 13px;
-
-  }
-
+#play.replay {
+  top: 85%;
 }
 
 @media (max-height: 480px) {
-
-  #play.is-replay {
-
-    top: 82%;
-
+  #play.replay {
+    top: 88%;
   }
-
 }
-
-  </style>
-
+</style>
 </head>
 
 <body>
+<main id="stage">
+  <canvas id="scene"></canvas>
+  <button id="play" type="button">PLAY</button>
+</main>
 
-  <main id="stage">
-
-    <canvas id="scene" role="img" aria-label="DIVIZTY opening animation"></canvas>
-
-    <button id="play" type="button">PLAY</button>
-
-    <noscript><p class="noscript">DIVIZTY — please enable JavaScript.</p></noscript>
-
-  </main>
-
-  <script>
-
-/* DIVIZTY — Opening Animation (15s) | Vanilla JS + Canvas 2D */
-
+<script>
 (() => {
+'use strict';
 
-  'use strict';
+/* =================================
+   DIVIZTY — OPENING ANIMATION
+================================= */
 
-  const canvas = document.getElementById('scene');
+const canvas = document.getElementById('scene');
+const ctx = canvas.getContext('2d');
+const button = document.getElementById('play');
 
-  const button = document.getElementById('play');
+const TIME = {
+  errorStart: 4,
+  errorEnd: 5.5,
+  shakeStart: 5.5,
+  explode: 7.2,
+  reformStart: 8.35,
+  reformEnd: 10.5,
+  zoomStart: 10.5,
+  end: 15
+};
 
-  const ctx = canvas.getContext('2d');
+const COLOR = {
+  bg: '#071B3A',
+  pink: [241,124,203],
+  cyan: [85,221,245],
+  green: [57,255,136],
+  purple: [169,139,255],
+  red: [255,0,51],
+  white: [234,245,255],
+  black: [15,25,40],
+  blue: [65,150,220],
+  deepBlue: [20,65,130]
+};
 
-  const TIMELINE = {
+const NEON = [
+  COLOR.green,
+  COLOR.cyan,
+  COLOR.purple,
+  COLOR.pink
+];
 
-    errorStart: 4,
+const LAND_GLYPHS = '@#%&80';
+const OCEAN_GLYPHS = ':-+=';
+const GLYPHS = LAND_GLYPHS + OCEAN_GLYPHS;
 
-    errorEnd: 5.5,
+const MONO = 'ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace';
 
-    shakeStart: 5.5,
+const clamp = (v,a=0,b=1) => Math.max(a,Math.min(b,v));
+const lerp = (a,b,t) => a+(b-a)*t;
 
-    explode: 10,
+function smooth(a,b,v) {
+  const t=clamp((v-a)/(b-a));
+  return t*t*(3-2*t);
+}
 
-    logoStart: 13.0,
+function easeOut(t) {
+  return 1-Math.pow(1-clamp(t),3);
+}
 
-    end: 15
+function smoother(t) {
+  t=clamp(t);
+  return t*t*t*(t*(t*6-15)+10);
+}
 
+function mix(a,b,t) {
+  return [
+    lerp(a[0],b[0],t),
+    lerp(a[1],b[1],t),
+    lerp(a[2],b[2],t)
+  ];
+}
+
+function rgba(c,a=1) {
+  return `rgba(${c[0]|0},${c[1]|0},${c[2]|0},${a})`;
+}
+
+function seeded(seed) {
+  let a=seed>>>0;
+
+  return () => {
+    a=(a+0x6D2B79F5)>>>0;
+    let t=a;
+    t=Math.imul(t^(t>>>15),t|1);
+    t^=t+Math.imul(t^(t>>>7),t|61);
+    return ((t^(t>>>14))>>>0)/4294967296;
   };
+}
 
-  const COLOR = {
+function hash(x,y,z) {
+  const n=Math.sin(x*127.1+y*311.7+z*74.7)*43758.5453;
+  return n-Math.floor(n);
+}
 
-    bg: '#071B3A',
+function noise(x,y,z) {
+  const ix=Math.floor(x);
+  const iy=Math.floor(y);
+  const iz=Math.floor(z);
 
-    pink: [241, 124, 203],
+  const u=smooth(0,1,x-ix);
+  const v=smooth(0,1,y-iy);
+  const w=smooth(0,1,z-iz);
 
-    cyan: [85, 221, 245],
+  const h=(dx,dy,dz)=>hash(ix+dx,iy+dy,iz+dz);
 
-    green: [57, 255, 136],
+  return lerp(
+    lerp(
+      lerp(h(0,0,0),h(1,0,0),u),
+      lerp(h(0,1,0),h(1,1,0),u),
+      v
+    ),
+    lerp(
+      lerp(h(0,0,1),h(1,0,1),u),
+      lerp(h(0,1,1),h(1,1,1),u),
+      v
+    ),
+    w
+  );
+}
 
-    purple: [169, 139, 255],
+/* =================================
+   CONTINENTS
+================================= */
 
-    red: [255, 0, 51],
+function ellipse(lon,lat,cx,cy,rx,ry) {
+  const dx=(lon-cx)/rx;
+  const dy=(lat-cy)/ry;
+  return dx*dx+dy*dy<1;
+}
 
-    white: [234, 245, 255],
-
-    calmOcean: [62, 138, 170]
-
-  };
-
-  const NEON = [COLOR.pink, COLOR.cyan, COLOR.purple, COLOR.green];
-
-  const LAND_GLYPHS = '@#%&80';
-
-  const OCEAN_GLYPHS = ':-+=';
-
-  const GLYPHS = LAND_GLYPHS + OCEAN_GLYPHS;
-
-  const MONO = 'ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace';
-
-  const DISPLAY = '"Arial Black", "Segoe UI Black", "Helvetica Neue", system-ui, sans-serif';
-
-  const TILT = 0.36;
-
-  const ROLL = -0.18;
-
-  const COS_T = Math.cos(TILT), SIN_T = Math.sin(TILT);
-
-  const COS_R = Math.cos(ROLL), SIN_R = Math.sin(ROLL);
-
-  const DISCO_LEVELS = 20;
-
-  const HUE_STEPS = 13;
-
-  const MAX_DELTA = 1 / 15;
-
-  const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
-
-  const lerp = (a, b, t) => a + (b - a) * t;
-
-  const smooth = (a, b, v) => {
-
-    const t = clamp((v - a) / (b - a));
-
-    return t * t * (3 - 2 * t);
-
-  };
-
-  const easeOut = (t) => 1 - Math.pow(1 - clamp(t), 3);
-
-  const smoother = (v) => {
-
-    const t = clamp(v);
-
-    return t * t * t * (t * (t * 6 - 15) + 10);
-
-  };
-
-  const mix = (a, b, t) => [
-
-    lerp(a[0], b[0], t),
-
-    lerp(a[1], b[1], t),
-
-    lerp(a[2], b[2], t)
-
+function landMask(lon,lat) {
+  const shapes=[
+    [-105,45,42,25],
+    [-85,15,13,15],
+    [-60,-15,18,32],
+    [-35,73,22,12],
+    [20,5,25,35],
+    [65,48,48,28],
+    [110,15,38,30],
+    [135,-25,25,16],
+    [140,40,8,15],
+    [47,-20,5,9]
   ];
 
-  const rgba = (c, a = 1) =>
-
-    `rgba(${c[0] | 0}, ${c[1] | 0}, ${c[2] | 0}, ${a})`;
-
-  function seeded(seed) {
-
-    let a = seed >>> 0;
-
-    return () => {
-
-      a = (a + 0x6D2B79F5) >>> 0;
-
-      let t = a;
-
-      t = Math.imul(t ^ (t >>> 15), t | 1);
-
-      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-
-    };
-
-  }
-
-  function hash3(x, y, z) {
-
-    const s = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453;
-
-    return s - Math.floor(s);
-
-  }
-
-  function noise3(x, y, z) {
-
-    const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z);
-
-    const u = smooth(0, 1, x - xi);
-
-    const v = smooth(0, 1, y - yi);
-
-    const w = smooth(0, 1, z - zi);
-
-    const h = (dx, dy, dz) => hash3(xi + dx, yi + dy, zi + dz);
-
-    return lerp(
-
-      lerp(
-
-        lerp(h(0, 0, 0), h(1, 0, 0), u),
-
-        lerp(h(0, 1, 0), h(1, 1, 0), u),
-
-        v
-
-      ),
-
-      lerp(
-
-        lerp(h(0, 0, 1), h(1, 0, 1), u),
-
-        lerp(h(0, 1, 1), h(1, 1, 1), u),
-
-        v
-
-      ),
-
-      w
-
-    );
-
-  }
-
-  const LAND = [
-
-    [[-168,66],[-156,71],[-125,70],[-95,69],[-82,73],[-80,63],[-94,59],[-82,52],[-78,62],[-64,60],[-56,52],[-66,45],[-70,42],[-76,35],[-81,31],[-80,25],[-84,30],[-97,28],[-97,20],[-87,21],[-88,16],[-83,10],[-78,9],[-83,8],[-92,15],[-105,20],[-114,31],[-110,23],[-117,33],[-124,40],[-124,48],[-135,58],[-152,60],[-166,55],[-158,58],[-165,61]],
-
-    [[-78,9],[-62,11],[-50,1],[-35,-6],[-39,-17],[-48,-26],[-58,-35],[-65,-42],[-68,-52],[-72,-54],[-75,-47],[-71,-30],[-70,-18],[-81,-5],[-78,2]],
-
-    [[-54,60],[-42,60],[-22,70],[-18,77],[-30,83],[-60,82],[-72,78],[-54,70]],
-
-    [[-17,15],[-17,22],[-10,32],[-6,36],[10,37],[20,31],[32,31],[37,22],[43,12],[51,12],[40,-3],[40,-16],[33,-26],[27,-34],[18,-35],[12,-18],[14,-5],[9,4],[-8,4],[-13,9]],
-
-    [[-10,36],[-9,43],[-2,44],[-5,48],[4,52],[8,57],[6,62],[16,69],[28,71],[42,66],[60,69],[73,73],[105,77],[130,72],[160,70],[180,68],[180,65],[163,60],[156,51],[155,59],[142,59],[135,44],[129,35],[122,39],[122,30],[110,20],[106,18],[109,12],[105,9],[100,13],[104,1],[98,8],[94,17],[87,22],[80,13],[77,8],[72,21],[62,25],[56,27],[48,30],[51,24],[59,22],[52,17],[43,13],[39,21],[34,28],[36,36],[27,37],[26,40],[23,36],[19,42],[13,45],[18,40],[16,38],[10,44],[3,43],[-1,37]],
-
-    [[-180,65],[-170,66],[-180,69]],
-
-    [[-5,50],[1,51],[-2,56],[-5,58],[-6,54]],
-
-    [[-10,52],[-6,52],[-6,55],[-10,54]],
-
-    [[-24,64],[-14,64],[-14,66],[-22,66]],
-
-    [[44,-25],[47,-25],[50,-15],[49,-12],[44,-17]],
-
-    [[130,31],[136,34],[141,35],[142,40],[145,44],[141,45],[139,38],[132,35]],
-
-    [[95,5],[106,-6],[102,-5]],
-
-    [[105,-6],[115,-8],[114,-7],[106,-6]],
-
-    [[109,1],[117,7],[119,1],[116,-4],[110,-3]],
-
-    [[119,1],[125,1],[121,-1],[122,-5],[119,-5]],
-
-    [[120,18],[123,18],[126,7],[122,7]],
-
-    [[131,-1],[141,-3],[150,-10],[141,-9],[132,-4]],
-
-    [[113,-22],[122,-17],[131,-12],[137,-12],[136,-16],[142,-11],[146,-19],[153,-27],[150,-37],[140,-38],[132,-32],[115,-35]],
-
-    [[173,-35],[178,-38],[174,-41]],
-
-    [[172,-41],[174,-42],[167,-46]]
-
-  ];
-
-  function insidePolygon(lon, lat, poly) {
-
-    let inside = false;
-
-    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-
-      const [xi, yi] = poly[i];
-
-      const [xj, yj] = poly[j];
-
-      if ((yi > lat) !== (yj > lat) &&
-
-          lon < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) {
-
-        inside = !inside;
-
-      }
-
+  let land=false;
+
+  for(const s of shapes) {
+    if(ellipse(lon,lat,...s)) {
+      land=true;
+      break;
     }
-
-    return inside;
-
   }
 
-  const isLand = (lon, lat) =>
+  if(!land) return false;
 
-    lat < -70 || LAND.some((p) => insidePolygon(lon, lat, p));
+  return noise(
+    lon*.035+8,
+    lat*.035+5,
+    Math.sin(lon*.03)
+  )>.23;
+}
 
-  const spinSpeed = (t) =>
+/* =================================
+   VIEW + STATE
+================================= */
 
-    0.32 +
+const view={
+  w:0,
+  h:0,
+  dpr:1,
+  cx:0,
+  cy:0,
+  radius:0
+};
 
-    0.78 * smooth(0, 4.5, t) +
+let points=[];
+let shards=[];
+let sparks=[];
+let glow={};
 
-    1.1 * smooth(TIMELINE.shakeStart, TIMELINE.explode, t);
+let cell=0;
+let strip=null;
 
-  const STEP = 1 / 240;
+let clock=0;
+let lastTime=null;
+let raf=null;
+let playing=false;
+let finished=false;
 
-  const ANGLES = (() => {
+/* =================================
+   CANVAS HELPERS
+================================= */
 
-    const table = [0];
+function makeCanvas(w,h) {
+  const c=document.createElement('canvas');
+  c.width=Math.max(1,Math.ceil(w));
+  c.height=Math.max(1,Math.ceil(h));
+  return c;
+}
 
-    for (let i = 1; i <= Math.ceil((TIMELINE.explode + 1) / STEP); i++) {
+function makeGlow(color) {
+  const c=makeCanvas(256,256);
+  const g=c.getContext('2d');
+  const grad=g.createRadialGradient(128,128,0,128,128,128);
 
-      table.push(
+  grad.addColorStop(0,rgba(color,.8));
+  grad.addColorStop(.4,rgba(color,.3));
+  grad.addColorStop(1,rgba(color,0));
 
-        table[i - 1] + spinSpeed((i - 0.5) * STEP) * STEP
+  g.fillStyle=grad;
+  g.fillRect(0,0,256,256);
 
-      );
+  return c;
+}
 
-    }
-
-    return table;
-
-  })();
-
-  const ANGLE_OFFSET =
-
-    (-55 * Math.PI) / 180 -
-
-    ANGLES[Math.round(TIMELINE.explode / STEP)];
-
-  function spinAngle(t) {
-
-    const f = clamp(t / STEP, 0, ANGLES.length - 1);
-
-    const i = Math.floor(f);
-
-    const next = ANGLES[Math.min(i + 1, ANGLES.length - 1)];
-
-    return ANGLE_OFFSET + lerp(ANGLES[i], next, f - i);
-
-  }
-
-  const view = {
-
-    w: 0,
-
-    h: 0,
-
-    dpr: 1,
-
-    cx: 0,
-
-    cy: 0,
-
-    R: 0,
-
-    compact: false
-
+function buildGlows() {
+  glow={
+    pink:makeGlow(COLOR.pink),
+    cyan:makeGlow(COLOR.cyan),
+    green:makeGlow(COLOR.green),
+    purple:makeGlow(COLOR.purple),
+    white:makeGlow(COLOR.white),
+    blue:makeGlow(COLOR.blue)
   };
+}
 
-  function shakeAmp(t) {
+function drawGlow(image,x,y,r,alpha) {
+  if(alpha<=.001) return;
 
-    const build = clamp(
+  ctx.globalAlpha=alpha;
+  ctx.drawImage(image,x-r,y-r,r*2,r*2);
+  ctx.globalAlpha=1;
+}
 
-      (t - TIMELINE.shakeStart) /
+/* =================================
+   GLOBE POINTS
+================================= */
 
-      (TIMELINE.explode - TIMELINE.shakeStart)
+function buildStrip() {
+  cell=Math.max(12,Math.ceil(view.radius/20));
 
+  strip=makeCanvas(
+    cell*GLYPHS.length,
+    cell
+  );
+
+  const g=strip.getContext('2d');
+
+  g.font=`700 ${cell/1.35}px ${MONO}`;
+  g.textAlign='center';
+  g.textBaseline='middle';
+
+  for(let i=0;i<GLYPHS.length;i++) {
+    g.fillStyle='#FFFFFF';
+    g.fillText(
+      GLYPHS[i],
+      cell*(i+.5),
+      cell/2
+    );
+  }
+}
+
+function buildGlobe() {
+  points=[];
+
+  const spacing=Math.max(view.radius/20,8);
+  const rows=Math.round(Math.PI*view.radius/spacing);
+  const random=seeded(1234);
+
+  for(let r=0;r<rows;r++) {
+    const lat=-Math.PI/2+((r+.5)/rows)*Math.PI;
+    const cosLat=Math.cos(lat);
+
+    const count=Math.max(
+      1,
+      Math.round(2*Math.PI*view.radius*cosLat/spacing)
     );
 
-    const decay =
-
-      t > TIMELINE.explode
-
-        ? Math.exp(-5 * (t - TIMELINE.explode))
-
-        : 1;
-
-    return view.R * 0.058 * Math.pow(build, 1.8) * decay;
-
-  }
-
-  const shakeX = (t) =>
-
-    shakeAmp(t) *
-
-    (Math.sin(t * 38) * 0.65 + Math.sin(t * 23 + 1.7) * 0.35);
-
-  const shakeY = (t) =>
-
-    shakeAmp(t) *
-
-    (Math.sin(t * 31 + 0.6) * 0.6 + Math.sin(t * 43 + 2.9) * 0.3);
-
-  const globeScale = (t) =>
-
-    lerp(0.9, 1, easeOut(t / 3)) -
-
-    0.045 * Math.pow(
-
-      clamp((t - 8.8) / (TIMELINE.explode - 8.8)),
-
-      2
-
-    );
-
-  const discoAt = (t) => smooth(TIMELINE.shakeStart, 7.2, t);
-
-  let points = [];
-
-  let shards = [];
-
-  let sparks = [];
-
-  let rays = [];
-
-  let landStrips = [];
-
-  let oceanStrips = [];
-
-  let glow = null;
-
-  let errorSprite = null;
-
-  let logo = null;
-
-  let glyphCell = 0;
-
-  let glyphDraw = 0;
-
-  let rafId = null;
-
-  let clock = 0;
-
-  let lastNow = null;
-
-  let phase = 'idle';
-
-  function makeCanvas(w, h) {
-
-    const c = document.createElement('canvas');
-
-    c.width = Math.max(1, Math.ceil(w));
-
-    c.height = Math.max(1, Math.ceil(h));
-
-    return c;
-
-  }
-
-  function makeGlow(color, stops) {
-
-    const c = makeCanvas(256, 256);
-
-    const g = c.getContext('2d');
-
-    const gradient = g.createRadialGradient(128, 128, 0, 128, 128, 128);
-
-    stops.forEach(([at, alpha]) =>
-
-      gradient.addColorStop(at, rgba(color, alpha))
-
-    );
-
-    g.fillStyle = gradient;
-
-    g.fillRect(0, 0, 256, 256);
-
-    return c;
-
-  }
-
-  function buildGlows() {
-
-    const soft = [[0, 0.82], [0.45, 0.3], [1, 0]];
-
-    const halo = [[0, 0], [0.54, 0], [0.68, 0.78], [0.78, 0.25], [1, 0]];
-
-    const body = [[0, 0.18], [0.7, 0.36], [0.95, 0.72], [1, 0]];
-
-    glow = {
-
-      pink: makeGlow(COLOR.pink, soft),
-
-      cyan: makeGlow(COLOR.cyan, soft),
-
-      purple: makeGlow(COLOR.purple, soft),
-
-      white: makeGlow(COLOR.white, soft),
-
-      dark: makeGlow([7, 27, 58], [[0, 0.72], [0.45, 0.28], [1, 0]]),
-
-      haloCalm: makeGlow(COLOR.cyan, halo),
-
-      haloNeon: makeGlow(COLOR.pink, halo),
-
-      bodyCalm: makeGlow(COLOR.calmOcean, body),
-
-      bodyNeon: makeGlow(COLOR.pink, body),
-
-      dot: makeGlow(COLOR.white, [[0, 1], [0.55, 0.9], [1, 0]])
-
-    };
-
-  }
-
-  function makeStrip(color) {
-
-    const strip = makeCanvas(glyphCell * GLYPHS.length, glyphCell);
-
-    const g = strip.getContext('2d');
-
-    g.font = `700 ${glyphCell / 1.35}px ${MONO}`;
-
-    g.textAlign = 'center';
-
-    g.textBaseline = 'middle';
-
-    g.fillStyle = rgba(color);
-
-    for (let i = 0; i < GLYPHS.length; i++) {
-
-      g.fillText(GLYPHS[i], glyphCell * (i + 0.5), glyphCell / 2);
-
-    }
-
-    return strip;
-
-  }
-
-  function landNeon(h) {
-
-    return h < 0.5
-
-      ? mix(COLOR.green, COLOR.cyan, smooth(0.12, 0.5, h))
-
-      : mix(COLOR.cyan, COLOR.purple, smooth(0.5, 0.88, h));
-
-  }
-
-  function buildStrips() {
-
-    landStrips = [];
-
-    oceanStrips = [];
-
-    for (let l = 0; l < DISCO_LEVELS; l++) {
-
-      const disco = l / (DISCO_LEVELS - 1);
-
-      oceanStrips.push(
-
-        makeStrip(mix(COLOR.calmOcean, COLOR.pink, disco))
-
+    for(let c=0;c<count;c++) {
+      const lon=
+        -Math.PI+
+        ((c+(r%2)*.5)/count)*Math.PI*2;
+
+      const x=cosLat*Math.sin(lon);
+      const y=Math.sin(lat);
+      const z=cosLat*Math.cos(lon);
+
+      const lonDeg=lon*180/Math.PI;
+      const latDeg=lat*180/Math.PI;
+
+      const land=landMask(lonDeg,latDeg);
+
+      const glyph=land
+        ? Math.floor(random()*LAND_GLYPHS.length)
+        : LAND_GLYPHS.length+
+          Math.floor(random()*OCEAN_GLYPHS.length);
+
+      const hue=clamp(
+        (noise(x*2.2+4,y*2.2+9,z*2.2+2)-.5)*1.9+.5
       );
 
-      const row = [];
-
-      for (let h = 0; h < HUE_STEPS; h++) {
-
-        row.push(
-
-          makeStrip(
-
-            mix(
-
-              COLOR.white,
-
-              landNeon(h / (HUE_STEPS - 1)),
-
-              disco
-
-            )
-
-          )
-
-        );
-
-      }
-
-      landStrips.push(row);
-
-    }
-
-  }
-
-  function buildGlobe() {
-
-    const spacing = Math.max(view.R / 20, 8);
-
-    const rows = Math.round((Math.PI * view.R) / spacing);
-
-    const random = seeded(7);
-
-    points = [];
-
-    for (let r = 0; r < rows; r++) {
-
-      const lat = -Math.PI / 2 + ((r + 0.5) / rows) * Math.PI;
-
-      const cosLat = Math.cos(lat);
-
-      const count = Math.max(
-
-        1,
-
-        Math.round((2 * Math.PI * view.R * cosLat) / spacing)
-
-      );
-
-      for (let c = 0; c < count; c++) {
-
-        const lon =
-
-          -Math.PI +
-
-          ((c + (r % 2) * 0.5) / count) * 2 * Math.PI;
-
-        const x = cosLat * Math.sin(lon);
-
-        const y = Math.sin(lat);
-
-        const z = cosLat * Math.cos(lon);
-
-        const lonDeg =
-
-          ((((lon * 180) / Math.PI + 540) % 360) - 180);
-
-        const land = isLand(lonDeg, (lat * 180) / Math.PI);
-
-        const glyph = land
-
-          ? Math.floor(random() * LAND_GLYPHS.length)
-
-          : LAND_GLYPHS.length +
-
-            Math.floor(random() * OCEAN_GLYPHS.length);
-
-        const hue = clamp(
-
-          (noise3(
-
-            x * 2.2 + 4,
-
-            y * 2.2 + 9,
-
-            z * 2.2 + 2
-
-          ) - 0.5) * 1.9 + 0.5
-
-        );
-
-        const drift =
-
-          noise3(
-
-            x * 3 + 11,
-
-            y * 3 + 3,
-
-            z * 3 + 7
-
-          ) * Math.PI * 2;
-
-        points.push({
-
-          x, y, z, land, glyph, hue, drift
-
-        });
-
-      }
-
-    }
-
-    glyphCell = Math.ceil(spacing * 1.08 * view.dpr * 1.35);
-
-    glyphDraw = glyphCell / view.dpr;
-
-  }
-
-  function stripFor(p, t, level) {
-
-    if (!p.land) return oceanStrips[level];
-
-    const h = clamp(
-
-      p.hue + Math.sin(t * 0.9 + p.drift) * 0.12
-
-    );
-
-    return landStrips[level][
-
-      Math.round(h * (HUE_STEPS - 1))
-
-    ];
-
-  }
-
-  function buildErrorSprite() {
-
-    const size = clamp(view.R * 0.46, 38, 140);
-
-    const w = size * 4.8;
-
-    const h = size * 1.7;
-
-    const sprite = makeCanvas(w * view.dpr, h * view.dpr);
-
-    const g = sprite.getContext('2d');
-
-    g.scale(view.dpr, view.dpr);
-
-    g.font = `900 ${size}px ${MONO}`;
-
-    g.textAlign = 'center';
-
-    g.textBaseline = 'middle';
-
-    g.shadowColor = rgba(COLOR.red, 0.8);
-
-    g.shadowBlur = size * 0.2 * view.dpr;
-
-    g.fillStyle = rgba(COLOR.red);
-
-    g.fillText('ERROR', w / 2, h / 2, w * 0.86);
-
-    errorSprite = { canvas: sprite, w, h, size };
-
-  }
-
-  function buildLogo() {
-
-    const word = 'DIVIZTY';
-
-    const DISPLAY =
-
-      '900 100px Impact, "Arial Black", "Segoe UI Black", system-ui, sans-serif';
-
-    const palette = [
-
-      '#FFE45C',
-
-      '#FF72B6',
-
-      '#75E65B',
-
-      '#FF914D',
-
-      '#55DDF5',
-
-      '#B69AFF',
-
-      '#FFF1A8'
-
-    ];
-
-    const probe = makeCanvas(1, 1).getContext('2d');
-
-    probe.font = DISPLAY;
-
-    const gap = -0.025;
-
-    const widths = [...word].map(
-
-      ch => probe.measureText(ch).width / 100
-
-    );
-
-    const total =
-
-      widths.reduce((sum, value) => sum + value, 0) +
-
-      gap * (word.length - 1);
-
-    const size = Math.min(
-
-      (view.w * 0.82) / total,
-
-      view.h * 0.27,
-
-      180
-
-    );
-
-    const w = total * size + size * 1.5;
-
-    const h = size * 2.65;
-
-    const angles = [
-
-      -0.055, 0.035, -0.045, 0.045,
-
-      -0.035, 0.055, -0.025
-
-    ];
-
-    const yOffsets = [
-
-      0.015, -0.045, 0.025, -0.035,
-
-      0.025, -0.045, 0.015
-
-    ];
-
-    const layer = () => {
-
-      const c = makeCanvas(w * view.dpr, h * view.dpr);
-
-      const g = c.getContext('2d');
-
-      g.scale(view.dpr, view.dpr);
-
-      g.font = `900 ${size}px Impact, "Arial Black", "Segoe UI Black", system-ui, sans-serif`;
-
-      g.textAlign = 'center';
-
-      g.textBaseline = 'middle';
-
-      g.lineJoin = 'round';
-
-      g.lineCap = 'round';
-
-      return { canvas: c, ctx: g };
-
-    };
-
-    const eachLetter = (draw) => {
-
-      let cursor = (w - total * size) / 2;
-
-      [...word].forEach((ch, i) => {
-
-        const x = cursor + widths[i] * size / 2;
-
-        const y = h / 2 + yOffsets[i] * size;
-
-        draw(ch, x, y, i);
-
-        cursor += (widths[i] + gap) * size;
-
+      const drift=random()*Math.PI*2;
+
+      points.push({
+        x,y,z,
+        land,
+        glyph,
+        hue,
+        drift
       });
-
-    };
-
-    // 1. Outer white sticker border + black outline
-
-    const halo = layer();
-
-    halo.ctx.save();
-
-    halo.ctx.shadowColor = 'rgba(0,0,0,0.55)';
-
-    halo.ctx.shadowBlur = size * 0.16;
-
-    halo.ctx.shadowOffsetY = size * 0.07;
-
-    eachLetter((ch, x, y, i) => {
-
-      halo.ctx.save();
-
-      halo.ctx.translate(x, y);
-
-      halo.ctx.rotate(angles[i]);
-
-      halo.ctx.font = `900 ${size}px Impact, "Arial Black", system-ui`;
-
-      halo.ctx.lineWidth = size * 0.34;
-
-      halo.ctx.strokeStyle = '#FFFFFF';
-
-      halo.ctx.strokeText(ch, 0, 0);
-
-      halo.ctx.lineWidth = size * 0.22;
-
-      halo.ctx.strokeStyle = '#080713';
-
-      halo.ctx.strokeText(ch, 0, 0);
-
-      halo.ctx.restore();
-
-    });
-
-    halo.ctx.restore();
-
-    // 2. Black 3D extrusion
-
-    const sides = [];
-
-    const depthSteps = 8;
-
-    for (let n = depthSteps; n >= 1; n--) {
-
-      const side = layer();
-
-      side.ctx.fillStyle = '#080713';
-
-      side.ctx.strokeStyle = '#080713';
-
-      side.ctx.lineJoin = 'round';
-
-      side.ctx.lineWidth = size * 0.13;
-
-      eachLetter((ch, x, y, i) => {
-
-        side.ctx.save();
-
-        side.ctx.translate(
-
-          x + size * 0.018,
-
-          y + size * 0.018
-
-        );
-
-        side.ctx.rotate(angles[i]);
-
-        side.ctx.font =
-
-          `900 ${size}px Impact, "Arial Black", system-ui`;
-
-        side.ctx.strokeText(ch, 0, 0);
-
-        side.ctx.fillText(ch, 0, 0);
-
-        side.ctx.restore();
-
-      });
-
-      sides.push({
-
-        canvas: side.canvas,
-
-        offset: n * size * 0.012
-
-      });
-
     }
-
-    // 3. Colorful individual letters
-
-    const face = layer();
-
-    eachLetter((ch, x, y, i) => {
-
-      face.ctx.save();
-
-      face.ctx.translate(x, y);
-
-      face.ctx.rotate(angles[i]);
-
-      face.ctx.font =
-
-        `900 ${size}px Impact, "Arial Black", system-ui`;
-
-      const gradient = face.ctx.createLinearGradient(
-
-        0, -size * 0.58,
-
-        0, size * 0.58
-
-      );
-
-      const color = palette[i % palette.length];
-
-      gradient.addColorStop(0, '#FFFFFF');
-
-      gradient.addColorStop(0.16, color);
-
-      gradient.addColorStop(1, color);
-
-      face.ctx.lineWidth = size * 0.15;
-
-      face.ctx.strokeStyle = '#080713';
-
-      face.ctx.strokeText(ch, 0, 0);
-
-      face.ctx.fillStyle = gradient;
-
-      face.ctx.fillText(ch, 0, 0);
-
-      face.ctx.globalAlpha = 0.28;
-
-      face.ctx.fillStyle = '#FFFFFF';
-
-      face.ctx.fillText(ch, -size * 0.012, -size * 0.025);
-
-      face.ctx.restore();
-
-    });
-
-    // 4. Colorful neon glow
-
-    const glowLayer = layer();
-
-    eachLetter((ch, x, y, i) => {
-
-      glowLayer.ctx.save();
-
-      glowLayer.ctx.translate(x, y);
-
-      glowLayer.ctx.rotate(angles[i]);
-
-      glowLayer.ctx.font =
-
-        `900 ${size}px Impact, "Arial Black", system-ui`;
-
-      glowLayer.ctx.shadowColor = palette[i % palette.length];
-
-      glowLayer.ctx.shadowBlur = size * 0.28;
-
-      glowLayer.ctx.fillStyle = palette[i % palette.length];
-
-      glowLayer.ctx.globalAlpha = 0.38;
-
-      glowLayer.ctx.fillText(ch, 0, 0);
-
-      glowLayer.ctx.restore();
-
-    });
-
-    logo = {
-
-      face: face.canvas,
-
-      halo: halo.canvas,
-
-      sides,
-
-      w,
-
-      h,
-
-      size,
-
-      width: total * size,
-
-      colorGlow: glowLayer.canvas
-
-    };
-
   }
 
-  function logoTargets(count, random) {
+  buildStrip();
+}
 
-    const c = makeCanvas(logo.w, logo.h);
+/* =================================
+   ROTATION
+================================= */
 
-    const g = c.getContext('2d');
+// Faster rotation than the previous version.
+function spinAngle(t) {
+  return -.96+t*.82+
+    Math.pow(Math.max(0,t-5),2)*.045;
+}
 
-    g.drawImage(logo.face, 0, 0, c.width, c.height);
+function shake(t) {
+  const build=smooth(
+    TIME.shakeStart,
+    TIME.explode,
+    t
+  );
 
-    const data = g.getImageData(
+  const decay=t>TIME.explode
+    ? Math.exp(-5*(t-TIME.explode))
+    : 1;
 
-      0, 0, c.width, c.height
+  const amount=view.radius*.058*
+    Math.pow(build,1.5)*decay;
 
-    ).data;
+  return {
+    x:amount*(
+      Math.sin(t*38)*.65+
+      Math.sin(t*23+1.7)*.35
+    ),
+    y:amount*(
+      Math.sin(t*31+.6)*.6+
+      Math.sin(t*43+2.9)*.3
+    )
+  };
+}
 
-    const inside = [];
+/* =================================
+   GLOBE COLORS
+================================= */
 
-    for (let y = 0; y < c.height; y += 2) {
+function neonColor(p,t) {
+  const h=clamp(
+    p.hue+Math.sin(t*.9+p.drift)*.12
+  );
 
-      for (let x = 0; x < c.width; x += 2) {
+  const scaled=h*(NEON.length-1);
+  const index=Math.floor(scaled);
 
-        if (data[(y * c.width + x) * 4 + 3] > 128) {
+  return mix(
+    NEON[index],
+    NEON[Math.min(index+1,NEON.length-1)],
+    scaled-index
+  );
+}
 
-          inside.push({
+function globeColor(p,t,mode) {
+  if(mode==='mono') {
+    const shade=p.land ? 235 : 95;
+    const variation=(p.hue-.5)*35;
 
-            x: x - logo.w / 2,
-
-            y: y - logo.h / 2
-
-          });
-
-        }
-
-      }
-
-    }
-
-    if (!inside.length) {
-
-      inside.push({ x: 0, y: 0 });
-
-    }
-
-    const stride = inside.length / count;
-
-    const targets = [];
-
-    for (let i = 0; i < count; i++) {
-
-      targets.push(
-
-        inside[
-
-          Math.floor((i + random() * 0.9) * stride) %
-
-          inside.length
-
-        ]
-
-      );
-
-    }
-
-    return targets;
-
+    return [
+      shade+variation,
+      shade+variation,
+      shade+variation
+    ];
   }
 
-  function buildExplosion() {
+  if(mode==='ice') {
+    return p.land
+      ? mix(COLOR.white,COLOR.blue,.12)
+      : mix(COLOR.blue,COLOR.white,.52+p.hue*.2);
+  }
 
-    const random = seeded(2024);
+  return neonColor(p,t);
+}
 
-    const t = TIMELINE.explode;
+/* =================================
+   PROJECT 3D POINT
+================================= */
 
-    const angle = spinAngle(t);
+function projectPoint(p,t,scale=1) {
+  const angle=spinAngle(t);
+  const ca=Math.cos(angle);
+  const sa=Math.sin(angle);
 
-    const cosA = Math.cos(angle);
+  const tilt=.36;
+  const ct=Math.cos(tilt);
+  const st=Math.sin(tilt);
 
-    const sinA = Math.sin(angle);
+  const roll=-.18;
+  const cr=Math.cos(roll);
+  const sr=Math.sin(roll);
 
-    const R = view.R * globeScale(t);
+  const z1=-p.x*sa+p.z*ca;
+  const z=p.y*st+z1*ct;
 
-    const level = DISCO_LEVELS - 1;
+  if(z<=0) return null;
 
-    const front = [];
+  const x1=p.x*ca+p.z*sa;
+  const y2=p.y*ct-z1*st;
 
-    points.forEach((p) => {
+  const R=view.radius*scale;
 
-      const z1 = -p.x * sinA + p.z * cosA;
+  return {
+    x:view.cx+(x1*cr-y2*sr)*R,
+    y:view.cy-(x1*sr+y2*cr)*R,
+    z
+  };
+}
 
-      const z = p.y * SIN_T + z1 * COS_T;
+/* =================================
+   DRAW GLOBE
+================================= */
 
-      if (z <= 0.05) return;
+function drawGlobe(t,alpha=1,scale=1,mode='neon') {
+  if(alpha<=.001) return;
 
-      const x1 = p.x * cosA + p.z * sinA;
+  const sh=shake(t);
+  const cx=view.cx+sh.x;
+  const cy=view.cy+sh.y;
+  const R=view.radius*scale;
 
-      const y2 = p.y * COS_T - z1 * SIN_T;
+  drawGlow(
+    mode==='ice'?glow.blue:glow.pink,
+    cx,cy,R*1.48,.3*alpha
+  );
 
+  drawGlow(
+    mode==='mono'?glow.white:
+    mode==='ice'?glow.white:glow.cyan,
+    cx,cy,R*1.06,.12*alpha
+  );
+
+  for(const p of points) {
+    const projected=projectPoint(p,t,scale);
+    if(!projected) continue;
+
+    const size=(cell/view.dpr)*scale*
+      (.68+.32*projected.z);
+
+    ctx.globalAlpha=
+      alpha*
+      smooth(0,.28,projected.z)*
+      (.45+.55*projected.z)*
+      (p.land?1:.72);
+
+    ctx.fillStyle=rgba(globeColor(p,t,mode));
+    ctx.font=`${Math.max(5,size)}px ${MONO}`;
+    ctx.textAlign='center';
+    ctx.textBaseline='middle';
+
+    ctx.fillText(
+      GLYPHS[p.glyph],
+      projected.x+sh.x,
+      projected.y+sh.y
+    );
+  }
+
+  ctx.globalAlpha=1;
+}
+
+/* =================================
+   ERROR
+================================= */
+
+function drawError(t) {
+  if(t<TIME.errorStart||t>TIME.errorEnd) return;
+
+  const alpha=
+    smooth(TIME.errorStart,TIME.errorStart+.3,t)*
+    (1-smooth(TIME.errorEnd-.3,TIME.errorEnd,t));
+
+  const size=Math.min(view.radius*.43,100);
+
+  ctx.save();
+  ctx.textAlign='center';
+  ctx.textBaseline='middle';
+  ctx.font=`900 ${size}px ${MONO}`;
+
+  ctx.shadowColor='#FF0033';
+  ctx.shadowBlur=size*.35;
+  ctx.fillStyle='#FF0033';
+  ctx.globalAlpha=alpha;
+
+  ctx.fillText('ERROR',view.cx,view.cy);
+
+  // Subtle glitch slices.
+  ctx.shadowBlur=0;
+  const tick=Math.floor(t*12);
+
+  for(let i=0;i<7;i++) {
+    if(hash(tick,i,4)>.78) {
+      const offset=(hash(i,tick,8)-.5)*size*.2;
+
+      ctx.globalAlpha=alpha*.65;
+      ctx.fillStyle='#FFFFFF';
+
+      ctx.fillText(
+        'ERROR',
+        view.cx+offset,
+        view.cy+(i-3)*2
+      );
+    }
+  }
+
+  ctx.restore();
+}
+
+/* =================================
+   BUILD EXPLOSION SHARDS
+================================= */
+
+function buildExplosion() {
+  shards=[];
+  sparks=[];
+
+  const random=seeded(2026);
+  const t=TIME.explode;
+
+  const front=[];
+
+  for(const p of points) {
+    const projected=projectPoint(p,t,1);
+    if(projected) {
       front.push({
-
         p,
-
-        x: (x1 * COS_R - y2 * SIN_R) * R,
-
-        y: -(x1 * SIN_R + y2 * COS_R) * R
-
+        x:projected.x-view.cx,
+        y:projected.y-view.cy
       });
+    }
+  }
 
+  const count=Math.min(
+    front.length,
+    view.w<600?380:700
+  );
+
+  for(let i=0;i<count;i++) {
+    const f=front[Math.floor(i*front.length/count)];
+
+    const angle=Math.atan2(f.y,f.x)+
+      (random()-.5)*.3;
+
+    const force=.35+random()*.8;
+
+    const direction=random()>.5?1:-1;
+
+    shards.push({
+      p:f.p,
+      x:f.x,
+      y:f.y,
+      vx:Math.cos(angle)*view.w*.75*force,
+      vy:Math.sin(angle)*view.h*.75*force,
+      delay:random()*.35,
+      direction,
+      size:1.2+random()*1.2
     });
+  }
 
-    const count = Math.min(
+  for(let i=0;i<90;i++) {
+    const angle=random()*Math.PI*2;
 
-      front.length,
-
-      view.compact ? 360 : 700
-
-    );
-
-    const reachX = Math.max(view.w * 0.46, view.R * 1.5);
-
-    const reachY = Math.max(view.h * 0.46, view.R * 1.5);
-
-    shards = [];
-
-    for (let i = 0; i < count; i++) {
-
-      const f = front[
-
-        Math.floor((i * front.length) / count)
-
-      ];
-
-      const a =
-
-        Math.atan2(f.y, f.x) +
-
-        (random() - 0.5) * 0.3;
-
-      const force = 0.28 + random() * 0.72;
-
-      shards.push({
-
-        x: f.x,
-
-        y: f.y,
-
-        vx: Math.cos(a) * reachX * force,
-
-        vy: Math.sin(a) * reachY * force,
-
-        glyph: f.p.glyph,
-
-        strip: stripFor(f.p, t, level),
-
-        delay: random() * 0.5,
-
-        tx: 0,
-
-        ty: 0
-
-      });
-
-    }
-
-    const targets = logoTargets(count, random)
-
-      .sort((a, b) => a.x - b.x);
-
-    shards
-
-      .slice()
-
-      .sort((a, b) =>
-
-        (a.x + a.vx) - (b.x + b.vx)
-
+    sparks.push({
+      dx:Math.cos(angle),
+      dy:Math.sin(angle),
+      speed:.3+random()*.8,
+      color:mix(
+        COLOR.blue,
+        COLOR.white,
+        random()
       )
+    });
+  }
+}
 
-      .forEach((s, i) => {
+/* =================================
+   EXPLOSION
+================================= */
 
-        s.tx = targets[i].x;
+function drawExplosion(t) {
+  const tau=t-TIME.explode;
 
-        s.ty = targets[i].y;
+  if(tau<0||tau>1.3) return;
 
-      });
+  const progress=easeOut(tau/1.1);
+  const fade=1-smooth(.8,1.3,tau);
 
-    sparks = [];
+  ctx.save();
+  ctx.globalCompositeOperation='lighter';
 
-    const sparkCount = view.compact ? 48 : 82;
+  const flash=Math.exp(-tau*3.5)*.85;
 
-    for (let i = 0; i < sparkCount; i++) {
+  drawGlow(
+    glow.white,
+    view.cx,
+    view.cy,
+    view.radius*(.8+tau*2),
+    flash
+  );
 
-      const a = random() * Math.PI * 2;
+  drawGlow(
+    glow.blue,
+    view.cx,
+    view.cy,
+    view.radius*(1+tau*2.5),
+    flash*.85
+  );
 
-      sparks.push({
+  for(const s of shards) {
+    const movement=easeOut(
+      (tau-s.delay)/.95
+    );
 
-        dx: Math.cos(a),
+    const x=view.cx+s.x+s.vx*movement;
+    const y=view.cy+s.y+s.vy*movement;
 
-        dy: Math.sin(a),
+    const color=mix(
+      COLOR.blue,
+      COLOR.white,
+      .25+.55*hash(s.x,s.y,2)
+    );
 
-        speed: 0.15 + random() * 0.6,
+    ctx.globalAlpha=
+      fade*(1-smooth(.8,1.3,tau));
 
-        life: 0.9 + random() * 0.8,
+    ctx.fillStyle=rgba(color);
+    ctx.font=`${Math.max(5,cell*.65)}px ${MONO}`;
+    ctx.textAlign='center';
+    ctx.textBaseline='middle';
 
-        width: 0.7 + random() * 1.3,
-
-        color: rgba(NEON[i % NEON.length])
-
-      });
-
-    }
-
-    rays = [];
-
-    const rayCount = view.compact ? 12 : 18;
-
-    for (let i = 0; i < rayCount; i++) {
-
-      rays.push({
-
-        angle:
-
-          ((i + random() * 0.7) / rayCount) *
-
-          Math.PI * 2,
-
-        length: 0.25 + random() * 0.35,
-
-        width: 0.004 + random() * 0.01,
-
-        color: rgba(NEON[i % NEON.length])
-
-      });
-
-    }
-
+    ctx.fillText(
+      GLYPHS[s.p.glyph],
+      x,y
+    );
   }
 
-  function drawSprite(sprite, x, y, rx, ry, alpha) {
+  for(const s of sparks) {
+    const distance=
+      view.radius*.5+
+      progress*Math.max(view.w,view.h)*s.speed;
 
-    if (alpha <= 0.003 || rx <= 0 || ry <= 0) return;
+    ctx.globalAlpha=fade*.65;
+    ctx.strokeStyle=rgba(s.color);
+    ctx.lineWidth=1.5;
 
-    ctx.globalAlpha = Math.min(1, alpha);
-
-    ctx.drawImage(
-
-      sprite,
-
-      x - rx,
-
-      y - ry,
-
-      rx * 2,
-
-      ry * 2
-
+    ctx.beginPath();
+    ctx.moveTo(
+      view.cx+s.dx*distance*.7,
+      view.cy+s.dy*distance*.7
     );
-
-    ctx.globalAlpha = 1;
-
+    ctx.lineTo(
+      view.cx+s.dx*distance,
+      view.cy+s.dy*distance
+    );
+    ctx.stroke();
   }
 
-  function drawGlobe(t, alpha, scale) {
+  ctx.restore();
+}
 
-    if (alpha <= 0.003) return;
+/* =================================
+   REFORM — PARTICLES RETURN
+================================= */
 
-    const disco = discoAt(t);
+function drawReformingWorld(t) {
+  const duration=TIME.reformEnd-TIME.reformStart;
 
-    const level = Math.round(
+  const progress=clamp(
+    (t-TIME.reformStart)/duration
+  );
 
-      disco * (DISCO_LEVELS - 1)
+  const gather=smoother(progress);
 
+  const scale=lerp(.72,1,gather);
+  const explosionTime=t-TIME.explode;
+
+  const fadeIn=smooth(0,.45,progress);
+
+  // The scattered particles fly back to their original
+  // positions on the rotating globe.
+  ctx.save();
+  ctx.globalCompositeOperation='lighter';
+
+  for(const s of shards) {
+    const burstProgress=easeOut(
+      (1.3-s.delay)/.95
     );
 
-    const cx = view.cx + shakeX(t);
+    const startX=s.x+s.vx*burstProgress;
+    const startY=s.y+s.vy*burstProgress;
 
-    const cy = view.cy + shakeY(t);
+    const target=projectPoint(s.p,t,scale);
+    if(!target) continue;
 
-    const R = view.R * scale;
-
-    const tension = smooth(8, TIMELINE.explode, t);
-
-    const halo = alpha * (0.2 + 0.14 * tension);
-
-    drawSprite(
-
-      glow.haloCalm,
-
-      cx, cy,
-
-      R * 1.45, R * 1.45,
-
-      halo * (1 - disco)
-
+    const x=lerp(
+      view.cx+startX,
+      target.x,
+      gather
     );
 
-    drawSprite(
-
-      glow.haloNeon,
-
-      cx, cy,
-
-      R * 1.45, R * 1.45,
-
-      halo * disco
-
+    const y=lerp(
+      view.cy+startY,
+      target.y,
+      gather
     );
 
-    drawSprite(
+    const color=neonColor(s.p,t);
 
-      glow.bodyCalm,
+    ctx.globalAlpha=
+      .95*(1-smooth(.88,1,progress));
 
-      cx, cy,
+    ctx.fillStyle=rgba(color);
+    ctx.font=`${Math.max(5,cell*.85)}px ${MONO}`;
+    ctx.textAlign='center';
+    ctx.textBaseline='middle';
 
-      R * 1.02, R * 1.02,
-
-      0.17 * alpha * (1 - disco)
-
+    ctx.fillText(
+      GLYPHS[s.p.glyph],
+      x,y
     );
-
-    drawSprite(
-
-      glow.bodyNeon,
-
-      cx, cy,
-
-      R * 1.02, R * 1.02,
-
-      0.19 * alpha * disco
-
-    );
-
-    const angle = spinAngle(t);
-
-    const cosA = Math.cos(angle);
-
-    const sinA = Math.sin(angle);
-
-    const base = glyphDraw * scale;
-
-    const oceanAlpha = lerp(0.55, 0.78, disco);
-
-    for (let i = 0; i < points.length; i++) {
-
-      const p = points[i];
-
-      const z1 = -p.x * sinA + p.z * cosA;
-
-      const z = p.y * SIN_T + z1 * COS_T;
-
-      if (z <= 0) continue;
-
-      const x1 = p.x * cosA + p.z * sinA;
-
-      const y2 = p.y * COS_T - z1 * SIN_T;
-
-      const sx =
-
-        cx + (x1 * COS_R - y2 * SIN_R) * R;
-
-      const sy =
-
-        cy - (x1 * SIN_R + y2 * COS_R) * R;
-
-      const size = base * (0.68 + 0.32 * z);
-
-      ctx.globalAlpha =
-
-        alpha *
-
-        smooth(0, 0.28, z) *
-
-        (0.45 + 0.55 * z) *
-
-        (p.land ? 1 : oceanAlpha);
-
-      ctx.drawImage(
-
-        stripFor(p, t, level),
-
-        p.glyph * glyphCell,
-
-        0,
-
-        glyphCell,
-
-        glyphCell,
-
-        sx - size / 2,
-
-        sy - size / 2,
-
-        size,
-
-        size
-
-      );
-
-    }
-
-    ctx.globalAlpha = 1;
-
   }
 
-  function drawError(t) {
+  ctx.restore();
 
-    const { errorStart, errorEnd } = TIMELINE;
+  // The complete smooth globe gradually appears
+  // underneath the returning particles.
+  drawGlobe(
+    t,
+    fadeIn,
+    scale,
+    'neon'
+  );
 
-    if (t < errorStart || t > errorEnd) return;
+  drawGlow(
+    glow.cyan,
+    view.cx,
+    view.cy,
+    view.radius*1.7,
+    .16*fadeIn
+  );
 
-    const alpha =
+  drawGlow(
+    glow.pink,
+    view.cx,
+    view.cy,
+    view.radius*1.25,
+    .1*fadeIn
+  );
+}
 
-      smooth(errorStart, errorStart + 0.35, t) *
+/* =================================
+   ZOOM INTO THE WORLD
+================================= */
 
-      (1 - smooth(errorEnd - 0.45, errorEnd, t));
+function drawZoom(t) {
+  const progress=clamp(
+    (t-TIME.zoomStart)/(TIME.end-TIME.zoomStart)
+  );
 
-    const { canvas: sprite, w, h, size } = errorSprite;
+  // Faster acceleration toward the planet.
+  const zoom=1+Math.pow(progress,2.1)*6.5;
 
-    const left = view.cx - w / 2;
+  const light=smooth(.15,.8,progress);
 
-    const top = view.cy - h / 2;
+  drawGlow(
+    glow.cyan,
+    view.cx,
+    view.cy,
+    view.radius*zoom*.8,
+    .12+.2*light
+  );
 
-    drawSprite(
+  drawGlow(
+    glow.pink,
+    view.cx,
+    view.cy,
+    view.radius*zoom*.55,
+    .1*light
+  );
 
-      glow.dark,
+  drawGlobe(
+    t,
+    1,
+    zoom,
+    'neon'
+  );
 
-      view.cx,
-
-      view.cy,
-
-      w * 0.6,
-
-      w * 0.25,
-
-      0.95 * alpha
-
-    );
-
-    const tick = Math.floor(t * 10);
-
-    const slices = 10;
-
-    const slice = sprite.height / slices;
-
-    ctx.globalAlpha = alpha;
-
-    for (let i = 0; i < slices; i++) {
-
-      const shift =
-
-        hash3(tick, i, 3) > 0.87
-
-          ? (hash3(i, tick, 9) - 0.5) * size * 0.2
-
-          : 0;
-
-      ctx.drawImage(
-
-        sprite,
-
-        0,
-
-        i * slice,
-
-        sprite.width,
-
-        slice,
-
-        left + shift,
-
-        top + (i * h) / slices,
-
-        w,
-
-        h / slices + 0.5
-
-      );
-
-    }
-
-    ctx.globalAlpha = 1;
-
-  }
-
-  function drawBlast(t) {
-
-    const tau = t - TIMELINE.explode;
-
-    if (tau < 0 || tau > 1.8) return;
-
-    const { cx, cy, R } = view;
-
-    const reach = Math.hypot(view.w, view.h);
+  // Motion streaks become stronger as the camera enters.
+  if(progress>.25) {
+    const alpha=smooth(.25,.75,progress)*.5;
+    const random=seeded(999);
 
     ctx.save();
-
-    ctx.globalCompositeOperation = 'lighter';
-
-    const flash =
-
-      smooth(0, 0.1, tau) * Math.exp(-3.2 * tau);
-
-    drawSprite(
-
-      glow.pink,
-
-      cx, cy,
-
-      R * (0.9 + tau * 2),
-
-      R * (0.9 + tau * 2),
-
-      0.75 * flash
-
-    );
-
-    drawSprite(
-
-      glow.white,
-
-      cx, cy,
-
-      R * (0.45 + tau * 0.6),
-
-      R * (0.45 + tau * 0.6),
-
-      0.9 * flash
-
-    );
-
-    const rayAlpha =
-
-      smooth(0, 0.08, tau) *
-
-      (1 - smooth(0.3, 1.3, tau)) *
-
-      0.6;
-
-    if (rayAlpha > 0.003) {
-
-      ctx.globalAlpha = rayAlpha;
-
-      for (let i = 0; i < rays.length; i++) {
-
-        const ray = rays[i];
-
-        const outer =
-
-          easeOut(tau / 0.9) * reach * ray.length;
-
-        const inner =
-
-          outer * smooth(0.05, 1.2, tau) * 0.9;
-
-        ctx.fillStyle = ray.color;
-
-        ctx.beginPath();
-
-        ctx.moveTo(
-
-          cx + Math.cos(ray.angle) * inner,
-
-          cy + Math.sin(ray.angle) * inner
-
-        );
-
-        ctx.lineTo(
-
-          cx + Math.cos(ray.angle - ray.width) * outer,
-
-          cy + Math.sin(ray.angle - ray.width) * outer
-
-        );
-
-        ctx.lineTo(
-
-          cx + Math.cos(ray.angle + ray.width) * outer,
-
-          cy + Math.sin(ray.angle + ray.width) * outer
-
-        );
-
-        ctx.fill();
-
-      }
-
-    }
-
-    if (tau < 1.2) {
-
-      ctx.globalAlpha =
-
-        (1 - tau / 1.2) *
-
-        smooth(0, 0.06, tau) *
-
-        0.7;
-
-      ctx.strokeStyle = rgba(COLOR.pink);
-
-      ctx.lineWidth = 2;
-
-      ctx.beginPath();
-
-      ctx.arc(
-
-        cx,
-
-        cy,
-
-        R * 0.9 + easeOut(tau / 1.2) * reach * 0.45,
-
-        0,
-
-        Math.PI * 2
-
-      );
-
-      ctx.stroke();
-
-    }
-
-    ctx.lineCap = 'round';
-
-    const head = 1 - Math.exp(-2.4 * tau);
-
-    const tail =
-
-      1 - Math.exp(-2.4 * Math.max(0, tau - 0.12));
-
-    for (let i = 0; i < sparks.length; i++) {
-
-      const s = sparks[i];
-
-      const alpha =
-
-        smooth(0, 0.08, tau) *
-
-        (1 - smooth(s.life * 0.4, s.life, tau));
-
-      if (alpha <= 0.003) continue;
-
-      const from = R * 0.5 + tail * reach * s.speed;
-
-      const to = R * 0.5 + head * reach * s.speed;
-
-      ctx.globalAlpha = alpha;
-
-      ctx.strokeStyle = s.color;
-
-      ctx.lineWidth = s.width;
+    ctx.globalCompositeOperation='lighter';
+
+    for(let i=0;i<65;i++) {
+      const a=random()*Math.PI*2;
+      const inner=view.radius*(.7+random()*.5);
+      const outer=inner+view.radius*(.3+progress*2);
+
+      ctx.globalAlpha=alpha*(.3+random()*.7);
+      ctx.strokeStyle=rgba(NEON[i%NEON.length]);
+      ctx.lineWidth=.7+random()*1.5;
 
       ctx.beginPath();
 
       ctx.moveTo(
-
-        cx + s.dx * from,
-
-        cy + s.dy * from
-
+        view.cx+Math.cos(a)*inner,
+        view.cy+Math.sin(a)*inner
       );
 
       ctx.lineTo(
-
-        cx + s.dx * to,
-
-        cy + s.dy * to
-
+        view.cx+Math.cos(a)*outer,
+        view.cy+Math.sin(a)*outer
       );
 
       ctx.stroke();
-
     }
 
     ctx.restore();
-
   }
 
-  function logoScaleAt(t) {
+  // Final transition frame.
+  const finalFade=smooth(14.7,15,t);
 
-    const local = Math.max(0, t - TIMELINE.logoStart);
-
-    return lerp(0.72, 1, smoother(local / 1.55));
-
+  if(finalFade>0) {
+    ctx.fillStyle=COLOR.bg;
+    ctx.globalAlpha=finalFade*.25;
+    ctx.fillRect(0,0,view.w,view.h);
+    ctx.globalAlpha=1;
   }
-
-  function drawShards(t) {
-
-    const tau = t - TIMELINE.explode;
-
-    if (tau < 0) return;
-
-    const vanish = 1 - smooth(3.5, 4.8, tau);
-
-    if (vanish <= 0.003) return;
-
-    const burst = 1 - Math.exp(-2.6 * tau) + 0.035 * tau;
-
-    const ox = view.cx + shakeX(t);
-
-    const oy = view.cy + shakeY(t);
-
-    const appear = smooth(0, 0.18, tau);
-
-    const dot = Math.max(1.4, logo.size * 0.023);
-
-    for (let i = 0; i < shards.length; i++) {
-
-      const s = shards[i];
-
-      const g = smoother(
-
-        (tau - 0.7 - s.delay) / 1.7
-
-      );
-
-      const bx = s.x + s.vx * burst;
-
-      const by = s.y + s.vy * burst;
-
-      const swirl = Math.sin(Math.PI * g) * 0.22;
-
-      const targetScale = logoScaleAt(t);
-
-      const tx = s.tx * targetScale;
-
-      const ty = s.ty * targetScale;
-
-      const x =
-
-        ox +
-
-        lerp(bx, tx, g) -
-
-        (by - ty) * swirl;
-
-      const y =
-
-        oy +
-
-        lerp(by, ty, g) +
-
-        (bx - tx) * swirl;
-
-      const white = smooth(0.68, 1, g);
-
-      if (white < 0.99) {
-
-        const size = lerp(glyphDraw, glyphDraw * 0.6, g);
-
-        ctx.globalAlpha =
-
-          appear * (1 - white) * vanish;
-
-        ctx.drawImage(
-
-          s.strip,
-
-          s.glyph * glyphCell,
-
-          0,
-
-          glyphCell,
-
-          glyphCell,
-
-          x - size / 2,
-
-          y - size / 2,
-
-          size,
-
-          size
-
-        );
-
-      }
-
-      if (white > 0.01) {
-
-        ctx.globalAlpha = white * vanish * 0.9;
-
-        ctx.drawImage(
-
-          glow.dot,
-
-          x - dot,
-
-          y - dot,
-
-          dot * 2,
-
-          dot * 2
-
-        );
-
-      }
-
-    }
-
-    ctx.globalAlpha = 1;
-
-  }
-
-  function drawLogo(t) {
-
-    const local = t - TIMELINE.logoStart;
-
-    if (local <= 0) return;
-
-    const {
-
-      face,
-
-      halo,
-
-      sides,
-
-      w,
-
-      h,
-
-      width
-
-    } = logo;
-
-    const scale = logoScaleAt(t);
-
-    const drawW = w * scale;
-
-    const drawH = h * scale;
-
-    const left = view.cx - drawW / 2;
-
-    const top = view.cy - drawH / 2;
-
-    const light = smoother(local / 1.9);
-
-    drawSprite(
-
-      glow.purple,
-
-      view.cx,
-
-      view.cy,
-
-      width * scale * 0.72,
-
-      width * scale * 0.25,
-
-      0.15 * light
-
+}
+
+/* =================================
+   MAIN RENDER
+================================= */
+
+function render(t) {
+  ctx.fillStyle=COLOR.bg;
+  ctx.fillRect(0,0,view.w,view.h);
+
+  if(t<TIME.explode) {
+    // Monochrome before ERROR.
+    // Smoothly transitions to blue-white after ERROR begins.
+    const ice=smooth(
+      TIME.errorStart,
+      TIME.errorEnd,
+      t
     );
 
-    drawSprite(
+    const mono=1-ice;
 
-      glow.pink,
+    if(mono>.001) {
+      drawGlobe(t,mono,1,'mono');
+    }
 
-      view.cx - width * scale * 0.2,
+    if(ice>.001) {
+      drawGlobe(t,ice,1,'ice');
+    }
 
-      view.cy,
+    drawError(t);
+  }
 
-      width * scale * 0.4,
+  if(t>=TIME.explode&&t<TIME.reformStart) {
+    drawExplosion(t);
+  }
 
-      width * scale * 0.14,
+  if(t>=TIME.reformStart&&t<TIME.zoomStart) {
+    drawReformingWorld(t);
+  }
 
-      0.085 * light
+  if(t>=TIME.zoomStart) {
+    drawZoom(t);
+  }
+}
 
+/* =================================
+   ANIMATION LOOP
+================================= */
+
+function frame(now) {
+  if(lastTime!==null) {
+    clock+=clamp(
+      (now-lastTime)/1000,
+      0,
+      1/30
     );
-
-    drawSprite(
-
-      glow.cyan,
-
-      view.cx + width * scale * 0.2,
-
-      view.cy,
-
-      width * scale * 0.4,
-
-      width * scale * 0.14,
-
-      0.07 * light
-
-    );
-
-    const rise = smoother((local - 0.18) / 1.45);
-
-    if (rise > 0) {
-
-      ctx.globalAlpha = rise;
-
-      ctx.drawImage(halo, left, top, drawW, drawH);
-
-      for (let i = 0; i < sides.length; i++) {
-
-        const side = sides[i];
-
-        const offset = side.offset * rise * scale;
-
-        ctx.drawImage(
-
-          side.canvas,
-
-          left + offset,
-
-          top + offset,
-
-          drawW,
-
-          drawH
-
-        );
-
-      }
-
-    }
-
-    const front = smoother(local / 1.7) * 1.45;
-
-    const slices = 72;
-
-    const sw = face.width / slices;
-
-    const dw = drawW / slices;
-
-    for (let i = 0; i < slices; i++) {
-
-      const distance =
-
-        Math.abs((i + 0.5) / slices - 0.5) * 2;
-
-      const alpha = clamp((front - distance) / 0.45);
-
-      if (alpha <= 0) continue;
-
-      ctx.globalAlpha =
-
-        alpha * alpha * (3 - 2 * alpha);
-
-      const sx = Math.round(i * sw);
-
-      const x0 =
-
-        Math.round((left + i * dw) * view.dpr) /
-
-        view.dpr;
-
-      const x1 =
-
-        Math.round((left + (i + 1) * dw) * view.dpr) /
-
-        view.dpr;
-
-      ctx.drawImage(
-
-        face,
-
-        sx,
-
-        0,
-
-        Math.round((i + 1) * sw) - sx,
-
-        face.height,
-
-        x0,
-
-        top,
-
-        x1 - x0,
-
-        drawH
-
-      );
-
-    }
-
-    ctx.globalAlpha = 1;
-
   }
 
-  function render(t) {
+  lastTime=now;
 
-    ctx.fillStyle = COLOR.bg;
+  const t=Math.min(clock,TIME.end);
 
-    ctx.fillRect(0, 0, view.w, view.h);
+  render(t);
 
-    const tau = t - TIMELINE.explode;
+  if(t<TIME.end) {
+    raf=requestAnimationFrame(frame);
+  } else {
+    finish();
+  }
+}
 
-    if (tau < 0) {
+function play() {
+  if(playing) return;
 
-      drawGlobe(
-
-        t,
-
-        smooth(0.15, 2.4, t),
-
-        globeScale(t)
-
-      );
-
-      drawError(t);
-
-    } else if (tau < 0.4) {
-
-      drawGlobe(
-
-        t,
-
-        1 - smooth(0, 0.4, tau),
-
-        globeScale(TIMELINE.explode) +
-
-          easeOut(tau / 0.4) * 0.3
-
-      );
-
-    }
-
-    drawBlast(t);
-
-    drawLogo(t);
-
-    drawShards(t);
-
+  if(raf!==null) {
+    cancelAnimationFrame(raf);
   }
 
-  function frame(now) {
-
-    if (lastNow !== null) {
-
-      clock += clamp(
-
-        (now - lastNow) / 1000,
-
-        0,
-
-        MAX_DELTA
-
-      );
-
-    }
-
-    lastNow = now;
-
-    const t = Math.min(clock, TIMELINE.end);
-
-    render(t);
-
-    if (t < TIMELINE.end) {
-
-      rafId = requestAnimationFrame(frame);
-
-    } else {
-
-      finish();
-
-    }
-
-  }
-
-  function play() {
-
-    if (phase === 'playing') return;
-
-    if (rafId !== null) {
-
-      cancelAnimationFrame(rafId);
-
-    }
-
-    phase = 'playing';
-
-    clock = 0;
-
-    lastNow = null;
-
-    button.classList.add('is-hidden');
-
-    button.blur();
-
-    rafId = requestAnimationFrame(frame);
-
-  }
-
-  function finish() {
-
-    phase = 'done';
-
-    rafId = null;
-
-    button.classList.add('is-replay');
-
-    button.classList.remove('is-hidden');
-
-  }
-
-  function redraw() {
-
-    if (phase === 'done') {
-
-      render(TIMELINE.end);
-
-    } else if (phase === 'playing') {
-
-      render(clock);
-
-    } else {
-
-      ctx.fillStyle = COLOR.bg;
-
-      ctx.fillRect(0, 0, view.w, view.h);
-
-    }
-
-  }
-
-  function resize() {
-
-    const w = canvas.clientWidth || window.innerWidth;
-
-    const h = canvas.clientHeight || window.innerHeight;
-
-    const dpr = Math.min(
-
-      window.devicePixelRatio || 1,
-
-      2
-
-    );
-
-    if (
-
-      w === view.w &&
-
-      h === view.h &&
-
-      dpr === view.dpr
-
-    ) {
-
-      return;
-
-    }
-
-    const previousCell = glyphCell;
-
-    view.w = w;
-
-    view.h = h;
-
-    view.dpr = dpr;
-
-    view.cx = w / 2;
-
-    view.cy = h / 2;
-
-    view.R = Math.min(w * 0.38, h * 0.3, 360);
-
-    view.compact = Math.min(w, h) < 600;
-
-    canvas.width = Math.round(w * dpr);
-
-    canvas.height = Math.round(h * dpr);
-
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-    buildGlobe();
-
-    if (glyphCell !== previousCell) {
-
-      buildStrips();
-
-    }
-
-    buildErrorSprite();
-
-    buildLogo();
-
-    buildExplosion();
-
-    redraw();
-
-  }
-
-  let resizeTimer = null;
-
-  window.addEventListener('resize', () => {
-
-    clearTimeout(resizeTimer);
-
-    resizeTimer = setTimeout(resize, 120);
-
-  });
-
-  button.addEventListener('click', play);
-
+  playing=true;
+  finished=false;
+  clock=0;
+  lastTime=null;
+
+  button.classList.add('hidden');
+  button.blur();
+
+  raf=requestAnimationFrame(frame);
+}
+
+function finish() {
+  playing=false;
+  finished=true;
+  raf=null;
+
+  button.textContent='REPLAY';
+  button.classList.add('replay');
+  button.classList.remove('hidden');
+}
+
+/* =================================
+   RESIZE
+================================= */
+
+function resize() {
+  const w=canvas.clientWidth||window.innerWidth;
+  const h=canvas.clientHeight||window.innerHeight;
+  const dpr=Math.min(window.devicePixelRatio||1,2);
+
+  view.w=w;
+  view.h=h;
+  view.dpr=dpr;
+  view.cx=w/2;
+  view.cy=h/2;
+  view.radius=Math.min(w*.38,h*.3,360);
+
+  canvas.width=Math.round(w*dpr);
+  canvas.height=Math.round(h*dpr);
+
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+
+  buildGlobe();
+  buildExplosion();
   buildGlows();
 
-  resize();
+  if(playing) {
+    render(clock);
+  } else if(finished) {
+    render(TIME.end);
+  } else {
+    ctx.fillStyle=COLOR.bg;
+    ctx.fillRect(0,0,w,h);
+  }
+}
+
+/* =================================
+   START
+================================= */
+
+button.addEventListener('click',play);
+window.addEventListener('resize',resize);
+
+buildGlows();
+resize();
 
 })();
-
-  </script>
-
+</script>
 </body>
-
 </html>
